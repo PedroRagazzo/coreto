@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-11-26',
+    title: 'Bot de música atualizado',
+    items: [
+      {
+        title: 'De volta ao YouTube',
+        text: 'O YouTube mudou e o bot parou de tocar. Ele foi atualizado: peça de novo com /play ou pelo botão Música.',
+      },
+    ],
+  },
+  {
     id: '2026-11-20-5',
     title: 'Chamada mais firme no celular',
     items: [

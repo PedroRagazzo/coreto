@@ -26,9 +26,9 @@ WORKDIR /app
 # oficial (sem Python), com versão e soma de verificação fixas. O YouTube muda com frequência e o
 # yt-dlp acompanha: para atualizar, troque a versão e as duas somas (arquivo SHA2-256SUMS da release).
 FROM base AS ytdlp
-ARG YTDLP_VERSION=2026.08.19
-ARG YTDLP_SHA256_AMD64=58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a
-ARG YTDLP_SHA256_ARM64=b16e4dab368a816cd05d477d698a605a6ae87ccee1c8ffd38fa21d7254141fcc
+ARG YTDLP_VERSION=2026.11.23
+ARG YTDLP_SHA256_AMD64=249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d
+ARG YTDLP_SHA256_ARM64=fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c
 RUN apt-get update \
   && apt-get install -y --no-install-recommends curl \
   && case "$(uname -m)" in \
