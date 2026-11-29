@@ -20,8 +20,10 @@ import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, nat
 import updater from 'electron-updater';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpus, freemem, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { usageSnapshot, usageWindow } from './usage.js';
 import { fitWindowState } from './window-bounds.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -358,6 +360,21 @@ function registerBridge() {
     if (!fromCoreto(event)) return null;
     savePrefs({ closeToTray: Boolean(enabled) });
     return prefs.closeToTray;
+  });
+  // Medidor de consumo do Diagnóstico: quanto os processos do Coreto e o computador estão usando (ver usage.js).
+  ipcMain.handle('desktop:usage', (event) => (fromCoreto(event) ? readUsage() : null));
+}
+
+function readUsage() {
+  const win = mainWindow;
+  if (!win) return null;
+  return usageSnapshot({
+    now: Date.now(),
+    window: usageWindow({ visible: win.isVisible(), minimized: win.isMinimized(), focused: win.isFocused() }),
+    metrics: app.getAppMetrics(),
+    cpus: cpus(),
+    totalMemory: totalmem(),
+    freeMemory: freemem(),
   });
 }
 

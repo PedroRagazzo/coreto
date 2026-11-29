@@ -1,5 +1,7 @@
 // Ponte com o app de desktop (desktop/src/preload.cjs). No navegador, `desktop` é `null`.
 
+import type { UsageSnapshot } from '@shared/usage-log';
+
 export type UpdateStatus =
   | 'idle'
   | 'checking'
@@ -77,6 +79,8 @@ export interface DesktopBridge {
   onShortcut?(listener: (action: string) => void): () => void;
   /** Traz o Coreto para a frente (da bandeja ou minimizado), ao clicar numa notificação. Ausente antes da 0.6.0. */
   focusWindow?(): void;
+  /** Uma leitura crua do consumo do Coreto e do computador, para o medidor do Diagnóstico. Ausente antes da 0.7.7. */
+  getUsage?(): Promise<UsageSnapshot | null>;
 }
 
 export const desktop: DesktopBridge | null =

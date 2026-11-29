@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-11-29-2',
+    title: 'Medidor de consumo',
+    items: [
+      {
+        title: 'Quanto o Coreto está usando do seu computador',
+        text: 'Se um jogo travar, abra Configurações, Diagnóstico: o app de desktop anota o consumo sozinho e o botão Copiar consumo junta tudo para mandar a quem está ajudando. Precisa da versão 0.7.7 do app.',
+      },
+    ],
+  },
+  {
     id: '2026-11-29',
     title: 'Chamada mais leve',
     items: [

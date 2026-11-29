@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('coretoDesktop', {
   getCloseToTray: () => ipcRenderer.invoke('desktop:get-close-to-tray'),
   setCloseToTray: (/** @type {boolean} */ enabled) => ipcRenderer.invoke('desktop:set-close-to-tray', Boolean(enabled)),
   setKeyBinds: (/** @type {unknown} */ binds) => ipcRenderer.invoke('desktop:set-key-binds', binds),
+  // Quanto o Coreto e o computador estão usando agora, para o medidor de consumo do Diagnóstico.
+  getUsage: () => ipcRenderer.invoke('desktop:usage'),
   // Clicar numa notificação traz a janela de volta, mesmo escondida na bandeja ou minimizada.
   focusWindow: () => ipcRenderer.send('desktop:focus-window'),
   onShortcut: (/** @type {(action: unknown) => void} */ listener) => {

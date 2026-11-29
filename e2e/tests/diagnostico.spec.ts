@@ -12,6 +12,33 @@ async function runDiagnostics(page: Page): Promise<void> {
 
 const check = (page: Page, id: string) => page.locator(`[data-check="${id}"]`);
 
+/**
+ * Faz o site achar que está no app de desktop: só a parte da ponte que ele usa ao abrir, e uma leitura de consumo em que, a
+ * cada segundo que passa, o Coreto gasta 1% e o computador de teste fica 90% ocupado.
+ */
+const FAKE_DESKTOP = () => {
+  const started = Date.now();
+  (window as unknown as { coretoDesktop: unknown }).coretoDesktop = {
+    version: '9.9.9',
+    platform: 'win32',
+    getUpdateState: async () => ({ status: 'latest' }),
+    checkForUpdates: async () => ({ status: 'latest' }),
+    installUpdate: () => {},
+    onUpdateState: () => () => {},
+    getOpenAtLogin: async () => null,
+    setOpenAtLogin: async () => null,
+    getUsage: async () => {
+      const ms = Date.now() - started;
+      return {
+        at: Date.now(),
+        window: 'background',
+        processes: [{ pid: 1, type: 'Tab', service: '', cpuSeconds: (ms / 1000) * 0.04, memoryKb: 512_000 }],
+        machine: { cpu: 'Processador de Teste', cores: 4, busyMs: ms * 3.6, totalMs: ms * 4, memoryMb: 16_384, freeMemoryMb: 8_192 },
+      };
+    },
+  };
+};
+
 test.describe('diagnóstico de conexão', () => {
   test('roda os testes, explica cada um e copia o resultado sem dados pessoais', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
@@ -53,6 +80,43 @@ test.describe('diagnóstico de conexão', () => {
     await runDiagnostics(ana.page);
     await check(ana.page, 'server').getByText('Detalhes').click();
     await expect(check(ana.page, 'server')).toContainText('nenhum dos 4 pedidos respondeu');
+    await ana.context.close();
+  });
+
+  test('no app de desktop, anota o consumo na chamada e copia sem dados pessoais', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const ana = await openPerson(browser, 'Ana');
+    await ana.context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await ana.context.addInitScript(FAKE_DESKTOP);
+    await ana.page.reload();
+    await joinCall(ana.page);
+
+    await ana.page.getByRole('button', { name: 'Configurações', exact: true }).click();
+    await ana.page.getByRole('navigation', { name: 'Categorias' }).getByRole('button', { name: 'Diagnóstico' }).click();
+    // A primeira medição sai 10 s depois de o app abrir.
+    const meter = ana.page.getByRole('list', { name: 'Consumo do Coreto' });
+    await expect(meter).toContainText('Em chamada, em segundo plano', { timeout: 30_000 });
+    await expect(meter).toContainText('500 MB');
+    await expect(ana.page.getByText(/Momento mais pesado: .*computador 90%/)).toBeVisible();
+
+    await ana.page.getByRole('button', { name: 'Copiar consumo' }).click();
+    await expect(ana.page.getByRole('button', { name: 'Copiado!' })).toBeVisible();
+    const copied = await ana.page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toMatch(/^Consumo do Coreto \(app 9\.9\.9\)/);
+    expect(copied).toContain('Processador de Teste');
+    expect(copied).not.toContain(ana.name);
+
+    await ana.page.getByRole('button', { name: 'Limpar medições' }).click();
+    await expect(ana.page.getByText('Ainda não há medições.')).toBeVisible();
+    await ana.context.close();
+  });
+
+  test('no navegador não há medidor de consumo', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    await ana.page.getByRole('button', { name: 'Configurações', exact: true }).click();
+    await ana.page.getByRole('navigation', { name: 'Categorias' }).getByRole('button', { name: 'Diagnóstico' }).click();
+    await expect(ana.page.getByRole('heading', { name: 'Quedas de conexão' })).toBeVisible();
+    await expect(ana.page.getByRole('heading', { name: 'Consumo do computador' })).toHaveCount(0);
     await ana.context.close();
   });
 

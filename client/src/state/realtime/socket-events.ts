@@ -13,6 +13,7 @@ import { isWindowActive } from '../../lib/focus';
 import { showToast } from '../../lib/notifications';
 import { createSocket } from '../../lib/socket';
 import { recordBack, recordDrop } from '../../lib/dropLog';
+import { startUsageRecording } from '../../lib/usageLog';
 import type { NotificationPrefs } from '../../lib/settings';
 import { VoiceManager } from '../../lib/voice';
 import { displayNameOf } from '../selectors';
@@ -119,6 +120,17 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
     }
   };
   const updateTimer = setInterval(() => void checkForUpdate(), UPDATE_CHECK_MS);
+  // No app de desktop: o consumo do computador, com a situação da chamada, para o Diagnóstico.
+  const stopUsage = startUsageRecording(() => {
+    const { myVoice, voice: rooms, screens, cameras } = stateRef.current;
+    if (!myVoice.channelId) return null;
+    return {
+      people: rooms[myVoice.channelId]?.length ?? 1,
+      streaming: myVoice.streaming,
+      watching: Object.keys(screens).length,
+      cameras: Object.keys(cameras).length + (myVoice.video ? 1 : 0),
+    };
+  });
   const onVisible = () => {
     if (document.visibilityState === 'visible') void checkForUpdate();
   };
@@ -254,6 +266,7 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
 
   return () => {
     clearInterval(updateTimer);
+    stopUsage();
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('pagehide', saveCallForReload);
     voice.leave();

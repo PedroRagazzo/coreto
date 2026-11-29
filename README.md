@@ -713,6 +713,15 @@ O julgamento e o texto ficam em `shared/src/diagnostics.ts` (funções puras, co
 navegador, em `client/src/lib/diagnostics.ts`; o servidor só responde `net:ping` e `net:ice` (os servidores STUN/TURN, sem
 entrar numa sala de voz).
 
+**Consumo do computador** (só no app de desktop, 0.7.7 em diante): para o "o jogo travou com o Coreto aberto". A cada 10 s o
+app anota o processador e a memória do Coreto (separados por programa, tela, vídeo, som e rede), o processador e a memória
+livre do computador, se a janela estava na frente, em segundo plano, minimizada ou na bandeja, e a situação da chamada
+(quantas pessoas, tela, câmeras). Ficam guardadas só no computador as últimas 2 horas em chamada e 30 minutos fora dela. A
+tela mostra a média por situação e o momento mais pesado; **Copiar consumo** copia o resumo, sem nomes nem mensagens. Não
+mede a placa de vídeo nem os dois programas auxiliares (leitor de teclado e som da janela). A leitura crua sai de
+`desktop/src/usage.js`; a conta e o texto, de `shared/src/usage-log.ts` (com testes); a gravação, de
+`client/src/lib/usageLog.ts`.
+
 ## Voz
 
 Um clique entra na sala; outro em "Sair da chamada" sai. O servidor guarda quem está em cada sala e só repassa a sinalização

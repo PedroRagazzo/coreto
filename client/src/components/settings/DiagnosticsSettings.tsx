@@ -7,6 +7,7 @@ import { clearDrops, readDrops } from '../../lib/dropLog';
 import { useRealtime } from '../../state/realtime';
 import { useSettings } from '../../state/settings';
 import { SettingsGroup } from './SettingsModal';
+import { UsageMeter } from './UsageMeter';
 
 /** A ordem e os nomes dos testes, para a lista já aparecer inteira enquanto eles rodam. */
 const STEPS: { id: DiagnosticCheck['id']; title: string }[] = [
@@ -79,6 +80,7 @@ export function DiagnosticsSettings() {
 
   return (
     <>
+      <UsageMeter />
       <DropLog />
       <SettingsGroup
         title="Teste de conexão"
