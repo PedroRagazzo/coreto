@@ -1,4 +1,4 @@
-// Ajuste do SDP para receber música em estéreo e com mais qualidade.
+// Ajuste do SDP para receber o áudio em estéreo e com mais qualidade.
 //
 // O Opus do WebRTC só usa estéreo se quem recebe pedir: o parâmetro `stereo=1` no SDP de quem recebe. Sem ele, o
 // navegador decodifica tudo como mono, mesmo que o outro lado envie estéreo. Já `maxaveragebitrate` diz ao
@@ -10,7 +10,8 @@ const MUSIC_MAX_AVERAGE_BITRATE = 128_000;
 /**
  * Bitrate médio pedido para a voz entre pessoas: 64 kbps. Sem isso o navegador usa 32 kbps, que no Opus deixa a voz
  * com cara de "lata" (menos agudos e mais artefatos). Mais que 64 kbps quase não melhora a fala, e na malha P2P cada
- * pessoa envia uma cópia para cada outra.
+ * pessoa envia uma cópia para cada outra. É o teto mesmo em estéreo: com os dois lados iguais (só o microfone), o
+ * Opus quase não gasta nada com o segundo canal.
  */
 export const VOICE_MAX_AVERAGE_BITRATE = 64_000;
 
@@ -19,9 +20,17 @@ export function withStereoOpus(sdp: string, maxAverageBitrate: number = MUSIC_MA
   return withOpusParams(sdp, { stereo: '1', maxaveragebitrate: String(Math.round(maxAverageBitrate)) });
 }
 
-/** Devolve o SDP pedindo o Opus da voz em mono, com mais bitrate, correção de perda (FEC) e sem pausa de silêncio (DTX). */
+/**
+ * Devolve o SDP pedindo o Opus da voz: em estéreo (os sons do quadro de som vão pela mesma faixa do microfone, e sem
+ * isso só quem toca os ouve em estéreo), com mais bitrate, correção de perda (FEC) e sem pausa de silêncio (DTX).
+ */
 export function withVoiceOpus(sdp: string, maxAverageBitrate: number = VOICE_MAX_AVERAGE_BITRATE): string {
-  return withOpusParams(sdp, { maxaveragebitrate: String(Math.round(maxAverageBitrate)), useinbandfec: '1', usedtx: '0' });
+  return withOpusParams(sdp, {
+    stereo: '1',
+    maxaveragebitrate: String(Math.round(maxAverageBitrate)),
+    useinbandfec: '1',
+    usedtx: '0',
+  });
 }
 
 /** Põe (ou troca) esses parâmetros no fmtp de cada Opus do SDP; o resto fica como está. */

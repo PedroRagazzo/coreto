@@ -3,12 +3,14 @@ import {
   formatKeybind,
   hasCommandModifier,
   isUsableKeybind,
+  keybindActionName,
   keyOf,
   KeyTracker,
   MAX_SOUND_BINDS,
   orderKeys,
   sameKeys,
   soundActionName,
+  STOP_SOUNDS_ACTION,
   toGlobalAccelerator,
   toScanSpec,
 } from '../../../shared/src/keybinds.js';
@@ -168,6 +170,15 @@ describe('atalhos dos sons do quadro de som', () => {
     }
     expect(soundActionName(0)).toBe('snd0');
     expect(new Set(Array.from({ length: MAX_SOUND_BINDS }, (_, i) => soundActionName(i))).size).toBe(MAX_SOUND_BINDS);
+  });
+
+  it('o atalho de parar os sons usa um nome que o app já instalado aceita e que nenhum som usa', () => {
+    // O app de desktop que já está instalado só aceita /^(mute|deafen|snd\d{1,2})$/.
+    expect(STOP_SOUNDS_ACTION).toMatch(/^snd\d{1,2}$/);
+    expect(Array.from({ length: MAX_SOUND_BINDS }, (_, i) => soundActionName(i))).not.toContain(STOP_SOUNDS_ACTION);
+    expect(keybindActionName('stopSounds')).toBe(STOP_SOUNDS_ACTION);
+    expect(keybindActionName('mute')).toBe('mute');
+    expect(keybindActionName('deafen')).toBe('deafen');
   });
 });
 

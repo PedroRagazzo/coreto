@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-11-28',
+    title: 'Sons em estéreo e atalho para parar',
+    items: [
+      {
+        title: 'Sons em estéreo para todos',
+        text: 'Os sons do quadro de som agora chegam em estéreo para todo mundo na chamada, não só para quem toca.',
+      },
+      {
+        title: 'Atalho para parar os sons',
+        text: 'No quadro de som (ou em Configurações, Atalhos), grave uma combinação para cortar na hora os sons que você está tocando, sem abrir o quadro. No app de desktop vale também com um jogo em primeiro plano.',
+      },
+    ],
+  },
+  {
     id: '2026-11-26',
     title: 'Bot de música atualizado',
     items: [

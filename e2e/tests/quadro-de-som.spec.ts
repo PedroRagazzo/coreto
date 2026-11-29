@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { joinCall, openPerson } from '../support/app';
+import { joinCall, openPerson, receivedToneLevels } from '../support/app';
 
 /** Um WAV mudo de `seconds` segundos (8 kHz, 8 bits, mono): pequeno no arquivo, longo no relógio. */
 function silentWav(seconds: number): Buffer {
@@ -16,6 +16,27 @@ function silentWav(seconds: number): Buffer {
   header.writeUInt32LE(rate, 28);
   header.writeUInt16LE(1, 32);
   header.writeUInt16LE(8, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+/** Um WAV estéreo (16 kHz, 16 bits) com um tom de `hz` só no lado esquerdo. */
+function leftToneWav(seconds: number, hz: number): Buffer {
+  const rate = 16000;
+  const data = Buffer.alloc(rate * seconds * 4);
+  for (let i = 0; i < rate * seconds; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * 24000), i * 4);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(2, 22); // estéreo
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 4, 28);
+  header.writeUInt16LE(4, 32);
+  header.writeUInt16LE(16, 34);
   header.write('data', 36);
   header.writeUInt32LE(data.length, 40);
   return Buffer.concat([header, data]);
@@ -93,6 +114,54 @@ test.describe('atalhos dos sons', () => {
     await row.getByRole('button', { name: 'Remover o atalho do som Palmas' }).click();
     await expect(row).not.toContainText('Shift + U');
     await ana.context.close();
+  });
+});
+
+test.describe('som em estéreo e atalho de parar', () => {
+  test('quem ouve recebe o som em estéreo, e o atalho de quem toca o corta', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+
+    await bruno.page.getByRole('button', { name: 'Quadro de som' }).click();
+    const dialog = bruno.page.getByRole('dialog', { name: 'Quadro de som' });
+    // Longo de propósito: só o atalho pode calá-lo durante o teste.
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'esquerda.wav', mimeType: 'audio/wav', buffer: leftToneWav(60, 5000) });
+    await dialog.getByRole('textbox', { name: 'Nome do som' }).fill('Só na esquerda');
+    await dialog.getByRole('button', { name: 'Acrescentar' }).click();
+    const clip = dialog.getByRole('button', { name: 'Só na esquerda', exact: true });
+    await expect(clip).toBeVisible();
+
+    // O atalho de parar, gravado no próprio quadro.
+    await dialog.getByRole('button', { name: 'Dar um atalho para parar os sons' }).click();
+    await bruno.page.keyboard.press('Shift+KeyP');
+    await expect(dialog.getByRole('button', { name: 'Mudar o atalho para parar os sons' })).toBeVisible();
+    await expect(dialog).toContainText('Shift + P');
+
+    await clip.click();
+    // Em mono os dois lados chegariam iguais; em estéreo o tom vem só pela esquerda.
+    await expect
+      .poll(
+        async () => {
+          const { left, right } = await receivedToneLevels(ana.page, 5000);
+          return left > -45 && left - right > 20;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // Com o quadro fechado, o atalho corta o som para quem ouve.
+    await dialog.getByRole('button', { name: 'Fechar' }).click();
+    await expect(dialog).toBeHidden();
+    await bruno.page.keyboard.press('Shift+KeyP');
+    await expect.poll(async () => (await receivedToneLevels(ana.page, 5000)).left, { timeout: 8_000 }).toBeLessThan(-55);
+
+    // O mesmo atalho aparece nas configurações.
+    await bruno.page.getByRole('button', { name: 'Configurações' }).first().click();
+    await bruno.page.getByRole('button', { name: 'Atalhos', exact: true }).click();
+    await expect(bruno.page.locator('div.border-b', { hasText: 'Parar os sons' })).toContainText('Shift + P');
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 });
 

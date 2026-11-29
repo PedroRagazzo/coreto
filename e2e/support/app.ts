@@ -159,6 +159,57 @@ export async function startScreen(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: 'Sua tela' })).toBeVisible();
 }
 
+/**
+ * O nível (em dB) de um tom de `hz` em cada lado do áudio que a página recebe das outras pessoas: o maior entre as
+ * faixas recebidas. Silêncio vem como -200. Se o áudio chegar em mono, os dois lados vêm iguais.
+ */
+export function receivedToneLevels(page: Page, hz: number): Promise<{ left: number; right: number }> {
+  return page.evaluate(async (frequency) => {
+    const peers = (window as unknown as { __peers?: RTCPeerConnection[] }).__peers ?? [];
+    const tracks = peers
+      .filter((pc) => pc.connectionState === 'connected')
+      .flatMap((pc) => pc.getReceivers().map((receiver) => receiver.track))
+      .filter((track) => track.kind === 'audio' && track.readyState === 'live');
+    const context = new AudioContext({ sampleRate: 48000 });
+    await context.resume();
+    const meters = tracks.map((track) => {
+      const stream = new MediaStream([track]);
+      // O Chrome só entrega o áudio remoto ao Web Audio se o fluxo também estiver ligado a um elemento.
+      const element = new Audio();
+      element.muted = true;
+      element.srcObject = stream;
+      void element.play().catch(() => {});
+      // Força dois canais antes de separar: o que chega em mono aparece igual nos dois lados.
+      const both = context.createGain();
+      both.channelCount = 2;
+      both.channelCountMode = 'explicit';
+      context.createMediaStreamSource(stream).connect(both);
+      const split = context.createChannelSplitter(2);
+      both.connect(split);
+      const analysers = [0, 1].map((channel) => {
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 4096;
+        analyser.smoothingTimeConstant = 0;
+        split.connect(analyser, channel);
+        return analyser;
+      });
+      return { element, analysers };
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const level = (analyser: AnalyserNode) => {
+      const data = new Float32Array(analyser.frequencyBinCount);
+      analyser.getFloatFrequencyData(data);
+      const bin = Math.round(frequency / (context.sampleRate / analyser.fftSize));
+      return Math.max(-200, ...data.slice(bin - 3, bin + 4));
+    };
+    const side = (channel: number) => Math.max(-200, ...meters.map((meter) => level(meter.analysers[channel]!)));
+    const result = { left: side(0), right: side(1) };
+    for (const meter of meters) meter.element.srcObject = null;
+    await context.close();
+    return result;
+  }, hz);
+}
+
 /** Quantos bytes de voz a página já recebeu de outras pessoas (de todas as conexões WebRTC dela). */
 export function audioBytesReceived(page: Page): Promise<number> {
   return page.evaluate(async () => {

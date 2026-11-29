@@ -1536,8 +1536,8 @@ export class VoiceManager {
 
   /**
    * O mesmo que `pc.setLocalDescription()` (oferta ou resposta, conforme o estado). Com o bot de música, o SDP
-   * pede Opus em estéreo e a 128 kbps: sem isso o navegador decodifica a música em mono. Com as pessoas, a voz
-   * continua mono (pedir estéreo dobraria o envio do microfone à toa), mas a 64 kbps em vez dos 32 kbps do padrão.
+   * pede Opus em estéreo e a 128 kbps: sem isso o navegador decodifica a música em mono. Com as pessoas, também em
+   * estéreo (os sons do quadro de som vão junto com o microfone), a 64 kbps em vez dos 32 kbps do padrão.
    */
   private async describeLocally(peerId: Id, pc: RTCPeerConnection): Promise<void> {
     const description = pc.signalingState === 'have-remote-offer' ? await pc.createAnswer() : await pc.createOffer();

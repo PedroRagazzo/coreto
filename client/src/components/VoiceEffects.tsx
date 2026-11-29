@@ -9,6 +9,7 @@ import {
   MAX_SOUND_BINDS,
   sameKeys,
   soundActionName,
+  STOP_SOUNDS_ACTION,
   toGlobalAccelerator,
   toScanSpec,
 } from '../lib/keybinds';
@@ -72,7 +73,7 @@ const isGlobal = (status: GlobalStatus | undefined) => status === 'active' || st
 const statusOf = (mode: KeyBindMode | undefined): GlobalStatus =>
   mode === 'watcher' ? 'game' : mode === 'hotkey' ? 'active' : mode === 'taken' ? 'taken' : 'off';
 
-/** Pelo nome do atalho: "mute", "deafen" e "snd0", "snd1"... (os sons do quadro de som). */
+/** Pelo nome do atalho: "mute", "deafen" e "snd0", "snd1"... (os sons do quadro de som e o de pará-los). */
 let globalStatus: Record<string, GlobalStatus> = { mute: 'off', deafen: 'off' };
 const listeners = new Set<() => void>();
 const setGlobalStatus = (next: Record<string, GlobalStatus>) => {
@@ -91,7 +92,7 @@ export function useGlobalShortcutStatus(): Record<string, GlobalStatus> {
   );
 }
 
-/** Um atalho valendo agora: mutar, ensurdecer, ou tocar um som do quadro de som (`clipId`). */
+/** Um atalho valendo agora: mutar, ensurdecer, parar os sons, ou tocar um som do quadro de som (`clipId`). */
 interface Bind {
   id: string;
   keys: string[];
@@ -99,15 +100,15 @@ interface Bind {
 }
 
 /**
- * Atalhos para mutar o microfone e o som e para tocar os sons do quadro de som. Na janela valem para qualquer
- * combinação. No app de desktop, qualquer combinação (até uma tecla sozinha) vale em qualquer programa, inclusive um
- * jogo em tela cheia; no app antigo, só as que têm Ctrl, Alt, Shift ou Win valem com o Coreto em segundo plano (e só
- * mutar e ensurdecer; os sons valem só com o Coreto em foco).
+ * Atalhos para mutar o microfone e o som, para tocar os sons do quadro de som e para pará-los. Na janela valem para
+ * qualquer combinação. No app de desktop, qualquer combinação (até uma tecla sozinha) vale em qualquer programa,
+ * inclusive um jogo em tela cheia; no app antigo, só as que têm Ctrl, Alt, Shift ou Win valem com o Coreto em segundo
+ * plano (e só mutar e ensurdecer; os dos sons valem só com o Coreto em foco).
  */
 export function Shortcuts() {
   const { state, actions } = useRealtime();
   const { settings } = useSettings();
-  const { mute, deafen } = settings.keybinds;
+  const { mute, deafen, stopSounds } = settings.keybinds;
   const { soundKeybinds, soundVolumes } = settings;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -130,11 +131,12 @@ export function Shortcuts() {
   const binds: Bind[] = [
     ...(mute ? [{ id: 'mute', keys: mute }] : []),
     ...(deafen ? [{ id: 'deafen', keys: deafen }] : []),
+    ...(stopSounds ? [{ id: STOP_SOUNDS_ACTION, keys: stopSounds }] : []),
     ...soundBinds,
   ];
   const bindsKey = binds.map((b) => `${b.id}=${b.keys.join('+')}`).join('|');
-  const latest = useRef({ mute, deafen, binds, soundBinds, soundVolumes });
-  latest.current = { mute, deafen, binds, soundBinds, soundVolumes };
+  const latest = useRef({ mute, deafen, stopSounds, binds, soundBinds, soundVolumes });
+  latest.current = { mute, deafen, stopSounds, binds, soundBinds, soundVolumes };
 
   // Os sons só chegam quando o quadro é aberto: com atalhos guardados, carrega os do espaço que está na tela.
   const spaceId = state.snapshot?.space.id;
@@ -147,6 +149,7 @@ export function Shortcuts() {
   const run = useRef((bind: Bind) => {
     if (bind.id === 'mute') return actionsRef.current.toggleMute();
     if (bind.id === 'deafen') return actionsRef.current.toggleDeafen();
+    if (bind.id === STOP_SOUNDS_ACTION) return actionsRef.current.stopSounds();
     // Um som: só com você numa chamada e ouvindo, como os botões do quadro.
     const { myVoice, sounds } = stateRef.current;
     if (!bind.clipId || !myVoice.channelId || myVoice.deafened) return;
@@ -190,7 +193,9 @@ export function Shortcuts() {
   // Fora da janela (só no app de desktop).
   useEffect(() => {
     if (!desktop?.setKeyBinds && !desktop?.setGlobalShortcuts) return;
-    const { mute: muteKeys, deafen: deafenKeys, soundBinds: sounds } = latest.current;
+    const { mute: muteKeys, deafen: deafenKeys, stopSounds: stopKeys, soundBinds } = latest.current;
+    // O de parar vai antes dos sons: se passar do limite do app, quem fica de fora é o último som.
+    const sounds: Bind[] = [...(stopKeys ? [{ id: STOP_SOUNDS_ACTION, keys: stopKeys }] : []), ...soundBinds];
     const accelerators = { mute: toGlobalAccelerator(muteKeys), deafen: toGlobalAccelerator(deafenKeys) };
     let current = true;
     if (desktop.setKeyBinds) {

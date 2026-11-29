@@ -5,7 +5,7 @@
 // Shift, Ctrl, Alt e Win valem pelos dois lados do teclado: guardamos só "Shift",
 // "Ctrl", "Alt" e "Meta".
 
-export type KeybindAction = 'mute' | 'deafen';
+export type KeybindAction = 'mute' | 'deafen' | 'stopSounds';
 
 const MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Meta'] as const;
 
@@ -116,6 +116,16 @@ export const MAX_SOUND_BINDS = 48;
 
 /** O nome que o app de desktop e o leitor nativo dão ao atalho do som de número `index` ("snd0", "snd1"...). */
 export const soundActionName = (index: number) => `snd${index}`;
+
+/**
+ * O nome que o app de desktop dá ao atalho de parar os sons. Os apps já instalados só aceitam "mute", "deafen" e
+ * "sndN" (até dois dígitos), então ele usa um número que nenhum som alcança (os sons vão de "snd0" a "snd47"): assim
+ * vale fora do Coreto sem precisar de uma versão nova do app.
+ */
+export const STOP_SOUNDS_ACTION = 'snd99';
+
+/** O nome de cada ação das configurações para o app de desktop e para o estado dos atalhos. */
+export const keybindActionName = (action: KeybindAction): string => (action === 'stopSounds' ? STOP_SOUNDS_ACTION : action);
 
 /** Com algum desses, o atalho pode ser acionado mesmo digitando (não conflita com o texto). */
 export const hasCommandModifier = (keys: readonly string[]) => keys.some((k) => k === 'Ctrl' || k === 'Alt' || k === 'Meta');

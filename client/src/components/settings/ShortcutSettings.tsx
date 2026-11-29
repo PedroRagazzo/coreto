@@ -1,7 +1,7 @@
 import { Keyboard, X } from 'lucide-react';
 import { useState } from 'react';
 import { desktop } from '../../lib/desktop';
-import { formatKeybind, sameKeys, toGlobalAccelerator, type KeybindAction } from '../../lib/keybinds';
+import { formatKeybind, keybindActionName, sameKeys, toGlobalAccelerator, type KeybindAction } from '../../lib/keybinds';
 import { useKeybindRecorder } from '../../lib/useKeybindRecorder';
 import { useSettings } from '../../state/settings';
 import { useGlobalShortcutStatus, type GlobalStatus } from '../VoiceEffects';
@@ -13,6 +13,11 @@ const ROWS: { action: KeybindAction; label: string; description: string }[] = [
     action: 'deafen',
     label: 'Ativar/desativar som',
     description: 'Liga e desliga o som da chamada (desativar o som também muta o microfone).',
+  },
+  {
+    action: 'stopSounds',
+    label: 'Parar os sons',
+    description: 'Corta na hora os sons do quadro de som que você está tocando (o mesmo que o botão Parar).',
   },
 ];
 
@@ -26,9 +31,9 @@ export function ShortcutSettings() {
   const watcher = Boolean(desktop?.setKeyBinds);
 
   const setBind = (action: KeybindAction, keys: string[] | null) => {
-    const other = keybinds[action === 'mute' ? 'deafen' : 'mute'];
-    if (keys && other && sameKeys(keys, other)) {
-      setMessage('Essa combinação já está em uso pelo outro atalho.');
+    const others = [...ROWS.filter((row) => row.action !== action).map((row) => keybinds[row.action]), ...Object.values(settings.soundKeybinds)];
+    if (keys && others.some((other) => other && sameKeys(keys, other))) {
+      setMessage('Essa combinação já está em uso por outro atalho.');
       return;
     }
     setMessage(null);
@@ -46,7 +51,7 @@ export function ShortcutSettings() {
           label={label}
           description={description}
           keys={keybinds[action]}
-          global={canGlobal ? status[action] : null}
+          global={canGlobal ? (status[keybindActionName(action)] ?? 'off') : null}
           watcher={watcher}
           onChange={(keys) => setBind(action, keys)}
         />

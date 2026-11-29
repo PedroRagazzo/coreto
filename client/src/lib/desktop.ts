@@ -1,7 +1,5 @@
 // Ponte com o app de desktop (desktop/src/preload.cjs). No navegador, `desktop` é `null`.
 
-import type { KeybindAction } from './keybinds';
-
 export type UpdateStatus =
   | 'idle'
   | 'checking'
@@ -68,14 +66,14 @@ export interface DesktopBridge {
    * Electron, como "Ctrl+Shift+M"). Substitui os anteriores e resolve com os que conseguiu registrar
    * (falha se outro programa já usa a combinação). Ausente antes da versão 0.4.0.
    */
-  setGlobalShortcuts?(accelerators: Record<KeybindAction, string | null>): Promise<Record<KeybindAction, boolean> | null>;
+  setGlobalShortcuts?(accelerators: Record<'mute' | 'deafen', string | null>): Promise<Record<'mute' | 'deafen', boolean> | null>;
   /**
    * Os atalhos que valem fora do Coreto, no lugar de `setGlobalShortcuts` (0.7.0 em diante). Cada um leva a combinação no
    * formato do leitor de teclado (`spec`, qualquer combinação, até uma tecla sozinha) e, se tem modificador, o acelerador
    * do Electron, para o caso de o leitor não existir. Substitui os anteriores e resolve com como cada um ficou.
    */
   setKeyBinds?(binds: Record<string, { spec: string | null; accelerator: string | null }>): Promise<Record<string, KeyBindMode> | null>;
-  /** Um atalho global foi apertado: "mute", "deafen" ou "snd0", "snd1"... (os sons do quadro de som, a partir da 0.7.3). */
+  /** Um atalho global foi apertado: "mute", "deafen" ou "snd0", "snd1"... (os sons do quadro de som e o de pará-los, a partir da 0.7.3). */
   onShortcut?(listener: (action: string) => void): () => void;
   /** Traz o Coreto para a frente (da bandeja ou minimizado), ao clicar numa notificação. Ausente antes da 0.6.0. */
   focusWindow?(): void;

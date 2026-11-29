@@ -10,6 +10,9 @@ import { useRealtime } from '../state/realtime';
 import { useSettings } from '../state/settings';
 import { fieldClass, Modal } from './Modal';
 
+/** O alvo da gravação quando o atalho é o de parar os sons (nenhum som tem esse id). */
+const STOP_TARGET = ':parar';
+
 /** Preferências só deste computador (volume do quadro e se você ouve o que toca). */
 function usePref<T>(key: string, fallback: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
@@ -50,21 +53,27 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   const gains = settings.soundVolumes;
   /** O som cujo volume está sendo ajustado agora. */
   const [adjusting, setAdjusting] = useState<string | null>(null);
-  /** O som cujo atalho está sendo gravado agora. */
+  /** O som cujo atalho está sendo gravado agora (ou `STOP_TARGET`). */
   const [target, setTarget] = useState<string | null>(null);
+  const stopBind = settings.keybinds.stopSounds;
 
   useEffect(() => {
     if (spaceId) void actions.loadSounds(spaceId).then(setError);
   }, [actions, spaceId]);
 
+  /** Grava (ou tira, com `null`) o atalho de um som, ou o de parar os sons (`STOP_TARGET`). */
   function setBind(clipId: string, keys: string[] | null) {
-    const taken =
-      keys &&
-      [settings.keybinds.mute, settings.keybinds.deafen, ...Object.entries(binds).filter(([id]) => id !== clipId).map(([, other]) => other)].some(
-        (other) => other && sameKeys(keys, other),
-      );
-    if (taken) return setError('Essa combinação já está em uso por outro atalho.');
+    const others = [
+      settings.keybinds.mute,
+      settings.keybinds.deafen,
+      clipId === STOP_TARGET ? null : stopBind,
+      ...Object.entries(binds)
+        .filter(([id]) => id !== clipId)
+        .map(([, other]) => other),
+    ];
+    if (keys && others.some((other) => other && sameKeys(keys, other))) return setError('Essa combinação já está em uso por outro atalho.');
     setError(null);
+    if (clipId === STOP_TARGET) return update((s) => ({ ...s, keybinds: { ...s.keybinds, stopSounds: keys } }));
     update((s) => {
       const next = { ...s.soundKeybinds };
       if (keys) next[clipId] = keys;
@@ -74,6 +83,15 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   }
 
   const recorder = useKeybindRecorder((keys) => target && setBind(target, keys), setError);
+  const recordingStop = recorder.recording && target === STOP_TARGET;
+
+  /** Começa a gravar o atalho de um som (ou o de parar); no mesmo alvo, cancela. */
+  function record(id: string) {
+    setError(null);
+    if (recorder.recording && target === id) return recorder.setRecording(false);
+    setTarget(id);
+    recorder.setRecording(true);
+  }
 
   async function play(clip: SoundClip) {
     setError(null);
@@ -119,12 +137,7 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
                 bind={binds[clip.id] ?? null}
                 recording={recorder.recording && target === clip.id}
                 held={recorder.held}
-                onRecord={() => {
-                  setError(null);
-                  if (recorder.recording && target === clip.id) return recorder.setRecording(false);
-                  setTarget(clip.id);
-                  recorder.setRecording(true);
-                }}
+                onRecord={() => record(clip.id)}
                 onClearBind={() => setBind(clip.id, null)}
                 onForget={() => forget(clip.id)}
                 gain={gains[clip.id] ?? 1}
@@ -163,6 +176,36 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
         >
           <Square size={13} aria-hidden /> Parar
         </button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted">Atalho para parar:</span>
+        <span
+          aria-live="polite"
+          className={`rounded-md px-2 py-1 text-xs font-semibold ${
+            recordingStop ? 'bg-accent/20 text-accent-text ring-2 ring-accent' : stopBind ? 'bg-rail text-fg' : 'bg-rail text-faint'
+          }`}
+        >
+          {recordingStop ? (recorder.held.length ? formatKeybind(recorder.held) : 'Aperte as teclas…') : stopBind ? formatKeybind(stopBind) : 'Sem atalho'}
+        </span>
+        <button
+          type="button"
+          onClick={() => record(STOP_TARGET)}
+          aria-label={`${recordingStop ? 'Cancelar o atalho' : stopBind ? 'Mudar o atalho' : 'Dar um atalho'} para parar os sons`}
+          className="rounded-md bg-elevated px-2.5 py-1 font-medium text-muted hover:bg-hover hover:text-fg"
+        >
+          {recordingStop ? 'Cancelar' : stopBind ? 'Mudar' : 'Gravar'}
+        </button>
+        {stopBind && !recordingStop && (
+          <button
+            type="button"
+            onClick={() => setBind(STOP_TARGET, null)}
+            aria-label="Remover o atalho para parar os sons"
+            title="Remover o atalho"
+            className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"
+          >
+            <X size={14} />
+          </button>
+        )}
       </div>
       <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
         <input type="checkbox" checked={hearMine} onChange={(e) => setHearMine(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />

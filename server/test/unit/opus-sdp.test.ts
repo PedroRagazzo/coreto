@@ -46,16 +46,15 @@ describe('withStereoOpus', () => {
 });
 
 describe('withVoiceOpus', () => {
-  it('pede 64 kbps, FEC ligado e sem DTX, em mono (sem stereo=1), mantendo o resto', () => {
+  it('pede estéreo (os sons do quadro vão pela mesma faixa), 64 kbps, FEC ligado e sem DTX, mantendo o resto', () => {
     const out = withVoiceOpus(audio('minptime=10;useinbandfec=1'));
-    expect(out).toContain('a=fmtp:111 minptime=10;useinbandfec=1;maxaveragebitrate=64000;usedtx=0\r\n');
-    expect(out).not.toContain('stereo');
+    expect(out).toContain('a=fmtp:111 minptime=10;useinbandfec=1;stereo=1;maxaveragebitrate=64000;usedtx=0\r\n');
     expect(out).toContain('a=rtpmap:63 red/48000/2');
   });
 
   it('troca o que já estava (o padrão de 32 kbps, DTX ligado) e liga o FEC se faltava', () => {
     const out = withVoiceOpus(audio('maxaveragebitrate=32000;usedtx=1'));
-    expect(out).toContain('a=fmtp:111 maxaveragebitrate=64000;usedtx=0;useinbandfec=1\r\n');
+    expect(out).toContain('a=fmtp:111 maxaveragebitrate=64000;usedtx=0;stereo=1;useinbandfec=1\r\n');
   });
 
   it('aceita outro bitrate, vale duas vezes sem mudar nada e não mexe em SDP sem Opus', () => {
