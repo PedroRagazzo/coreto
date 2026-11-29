@@ -2,6 +2,7 @@
 // transmitir e o que se repete nas conversas.
 
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { CHANGELOG } from '../../shared/src/changelog.js';
 
 export const PIN = '4827';
 let counter = 0;
@@ -95,7 +96,15 @@ export interface FakeScreen {
 export async function openPerson(
   browser: Browser,
   label: string,
-  options: { viewport?: { width: number; height: number }; screen?: FakeScreen; name?: string; gpu?: 'nenhuma' | 'ate-1080p60'; touch?: boolean } = {},
+  options: {
+    viewport?: { width: number; height: number };
+    screen?: FakeScreen;
+    name?: string;
+    gpu?: 'nenhuma' | 'ate-1080p60';
+    touch?: boolean;
+    /** Para conta que já existe: sem isto, a janelinha "O que há de novo" abre por cima do que o teste vai clicar. */
+    newsSeen?: boolean;
+  } = {},
 ): Promise<Person> {
   const name = options.name ?? uniqueName(label);
   const context = await browser.newContext({
@@ -106,6 +115,7 @@ export async function openPerson(
     ...(options.touch && { hasTouch: true, isMobile: true }),
   });
   await context.addInitScript(TRACK_PEERS);
+  if (options.newsSeen) await context.addInitScript((id) => localStorage.setItem('coreto.news.seen', id), CHANGELOG[0]!.id);
   await context.addInitScript(FAKE_GPU, { mode: options.gpu ?? 'nenhuma' });
   if (options.screen) {
     const { label: screenLabel = `Tela de ${name}`, color = '#7a2d9e', width = 1280, height = 720, after } = options.screen;

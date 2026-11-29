@@ -20,7 +20,8 @@ async function openMaskDialog(admin: Page, name: string) {
 test.describe('máscara de conta', () => {
   test('a conta vê o Coreto parado, os outros veem tudo, e tirando volta ao normal', async ({ browser }) => {
     test.setTimeout(120_000);
-    const admin = await openPerson(browser, 'Admin', { name: 'Admin E2E' });
+    // A conta do administrador é a mesma de outros testes, que já a criaram.
+    const admin = await openPerson(browser, 'Admin', { name: 'Admin E2E', newsSeen: true });
     const bia = await openPerson(browser, 'Bia');
     const caio = await openPerson(browser, 'Caio');
     await joinCall(caio.page);
