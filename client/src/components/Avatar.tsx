@@ -36,9 +36,10 @@ interface AvatarProps {
 export function Avatar({ name, color, status, size = 'md', ringClass = 'border-sidebar', speaking = false }: AvatarProps) {
   return (
     <span className="relative inline-flex shrink-0">
+      {/* O anel de quem fala não tem transição de propósito: ela repintava a tela a cada fala e pesava no computador. */}
       <span
         aria-hidden
-        className={`flex items-center justify-center rounded-full font-semibold text-white transition-shadow select-none ${SIZES[size]} ${
+        className={`flex items-center justify-center rounded-full font-semibold text-white select-none ${SIZES[size]} ${
           speaking ? 'ring-2 ring-online ring-offset-2 ring-offset-sidebar' : ''
         }`}
         style={{ backgroundColor: color }}

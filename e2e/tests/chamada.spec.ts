@@ -81,6 +81,19 @@ test.describe('chamada de voz', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('o anel de quem fala aparece e some na hora, sem animação repintando a tela a cada fala', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    await joinCall(ana.page);
+    // Os três lugares que desenham o anel: o quadro na chamada, o avatar dele e o avatar na lista lateral.
+    const mine = (list: string) => ana.page.getByRole('list', { name: list }).getByRole('listitem').filter({ hasText: ana.name });
+    const tile = mine('Pessoas na chamada');
+    const row = mine('Na sala Sala de estar');
+    for (const ring of [tile, tile.locator('span[aria-hidden]'), row.locator('span[aria-hidden]')]) {
+      await expect(ring).toHaveCSS('transition-duration', '0s');
+    }
+    await ana.context.close();
+  });
+
   test('numa janela em pé o mosaico da chamada usa uma coluna, e numa larga lado a lado', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana', { viewport: { width: 1080, height: 1920 } });
     const bruno = await openPerson(browser, 'Bruno');

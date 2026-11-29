@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-11-29',
+    title: 'Chamada mais leve',
+    items: [
+      {
+        title: 'Menos peso no computador durante a chamada',
+        text: 'O anel de quem está falando agora aparece e some na hora. O efeito suave que ele tinha fazia a tela ser redesenhada a cada fala e podia deixar o computador lento.',
+      },
+    ],
+  },
+  {
     id: '2026-11-28-2',
     title: 'Quem toca um som sempre ouve',
     items: [

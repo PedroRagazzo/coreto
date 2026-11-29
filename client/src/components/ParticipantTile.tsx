@@ -37,7 +37,8 @@ export function ParticipantTile({ participant, isMe }: { participant: VoiceParti
       // Botão direito em alguém: volume só seu.
       onContextMenu={isMe ? undefined : (e) => volumeMenu.open(e, userId, name)}
       {...(isMe ? {} : press)}
-      className={`relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-panel ring-2 transition-shadow ${
+      // Sem transição no anel de propósito (ver `Avatar`).
+      className={`relative flex aspect-video items-center justify-center overflow-hidden rounded-2xl bg-panel ring-2 ${
         speaking ? 'ring-online' : 'ring-transparent'
       }`}
     >
