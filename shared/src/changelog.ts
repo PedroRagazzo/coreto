@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-11-28-2',
+    title: 'Quem toca um som sempre ouve',
+    items: [
+      {
+        title: 'Sem a opção de desligar o retorno',
+        text: 'Saiu a caixinha "Ouvir o som que eu toco" do quadro de som: agora todo mundo na chamada ouve, inclusive quem toca. Com caixa de som, o microfone pode repetir o som; com fone isso não acontece.',
+      },
+    ],
+  },
+  {
     id: '2026-11-28',
     title: 'Sons em estéreo e atalho para parar',
     items: [

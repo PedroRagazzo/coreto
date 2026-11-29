@@ -36,6 +36,8 @@ const SPEAKING_THRESHOLD = 0.02;
 /** Depois do último som alto, continua "falando" por este tempo, para o anel não piscar entre palavras. */
 const SPEAKING_HOLD_MS = 300;
 const SPEAKING_POLL_MS = 100;
+/** Quanto do volume de um som do quadro volta para quem o toca. */
+const OWN_SOUND_LEVEL = 0.8;
 /** De quanto em quanto tempo o nivelador mede o nível da fala de cada pessoa (ms). */
 const LEVELER_POLL_MS = 100;
 /** De quanto em quanto tempo se mede a qualidade da conexão com cada pessoa. */
@@ -821,10 +823,10 @@ export class VoiceManager {
   }
 
   /**
-   * Toca um som do quadro de som para a chamada (e para você, se `monitor` > 0). `load` busca os bytes na primeira vez;
+   * Toca um som do quadro de som para a chamada toda, inclusive para você. `load` busca os bytes na primeira vez;
    * depois o som decodificado fica guardado. Resolve quando o som começa a tocar.
    */
-  async playSound(id: Id, load: () => Promise<ArrayBuffer>, volume: number, monitor: number): Promise<void> {
+  async playSound(id: Id, load: () => Promise<ArrayBuffer>, volume: number): Promise<void> {
     const mic = this.mic;
     if (!mic || !this.localStream) throw new Error('Entre em um canal de voz para usar o quadro de som.');
     if (this.deafened) throw new Error('Ative o som para usar o quadro de som.');
@@ -845,7 +847,7 @@ export class VoiceManager {
     if (this.mic !== mic) return; // saiu da chamada enquanto o som carregava
     this.soundsPlaying++;
     this.applyMic();
-    const stop = mic.playClip(buffer, volume, this.deafened ? 0 : monitor, () => {
+    const stop = mic.playClip(buffer, volume, this.deafened ? 0 : OWN_SOUND_LEVEL, () => {
       this.soundStops.delete(stop);
       this.soundsPlaying = Math.max(0, this.soundsPlaying - 1);
       if (this.mic === mic) this.applyMic();

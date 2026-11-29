@@ -210,6 +210,27 @@ export function receivedToneLevels(page: Page, hz: number): Promise<{ left: numb
   }, hz);
 }
 
+/**
+ * Conta os sons que saem na caixa de quem os toca: um áudio decodificado (o do quadro de som) ligado, por um ganho, à
+ * saída do Web Audio. Chame antes de a página carregar (`context.addInitScript`) e leia com `ownSoundsHeard`.
+ */
+export const TRACK_OWN_SOUNDS = () => {
+  const scope = window as unknown as { __ownSounds: number };
+  scope.__ownSounds = 0;
+  const fedByClip = new WeakSet<AudioNode>();
+  const connect = AudioNode.prototype.connect as (this: AudioNode, ...args: unknown[]) => unknown;
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+    const [target] = args;
+    if (this instanceof AudioBufferSourceNode && target instanceof AudioNode) fedByClip.add(target);
+    if (fedByClip.has(this) && target instanceof AudioDestinationNode) scope.__ownSounds++;
+    return connect.apply(this, args);
+  } as typeof AudioNode.prototype.connect;
+};
+
+export function ownSoundsHeard(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __ownSounds: number }).__ownSounds);
+}
+
 /** Quantos bytes de voz a página já recebeu de outras pessoas (de todas as conexões WebRTC dela). */
 export function audioBytesReceived(page: Page): Promise<number> {
   return page.evaluate(async () => {

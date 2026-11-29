@@ -745,8 +745,8 @@ remove qualquer um.
 
 - **Como a chamada ouve:** o site baixa o áudio e o toca **dentro do seu microfone** (`MicPipeline.playClip`): o som entra na
   mesma saída que vai para a chamada, então todo mundo o ouve como se viesse de você (o anel de "falando" acende), sem o
-  servidor misturar nada. "Ouvir o som que eu toco" liga o retorno para você (desligue com caixa de som, senão o
-  microfone repete o som). O volume do quadro e essa opção ficam só no seu computador.
+  servidor misturar nada. Quem toca sempre ouve o próprio som também (com caixa de som, o microfone pode repeti-lo).
+  O volume do quadro fica só no seu computador.
 - **Volume por som:** o ícone de alto-falante de cada som abre um controle de 10% a 200% (acima de 100% é ganho), com um botão para
   ouvir o som já com o volume escolhido. Vale para o clique e para o atalho (volume do quadro × volume do som), aparece no som
   quando difere de 100% e fica só no seu aparelho (`soundVolumes` em `client/src/lib/settings.ts`); sai junto com o som removido.

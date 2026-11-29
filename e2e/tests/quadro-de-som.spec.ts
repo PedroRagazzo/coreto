@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { joinCall, openPerson, receivedToneLevels } from '../support/app';
+import { joinCall, openPerson, ownSoundsHeard, receivedToneLevels, TRACK_OWN_SOUNDS } from '../support/app';
 
 /** Um WAV mudo de `seconds` segundos (8 kHz, 8 bits, mono): pequeno no arquivo, longo no relógio. */
 function silentWav(seconds: number): Buffer {
@@ -66,6 +66,31 @@ test.describe('quadro de som', () => {
     await ana.page.getByRole('button', { name: 'Quadro de som' }).click();
     await expect(ana.page.getByRole('dialog', { name: 'Quadro de som' }).getByRole('button', { name: 'Discurso longo', exact: true })).toBeVisible();
     await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+});
+
+test.describe('quem toca também ouve', () => {
+  test('não há como desligar o retorno, nem para quem o tinha desligado antes', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const { page } = ana;
+    // A escolha que a versão anterior guardava neste aparelho.
+    await page.evaluate(() => localStorage.setItem('coreto.soundboard.hearMine', 'false'));
+    await page.addInitScript(TRACK_OWN_SOUNDS);
+    await page.reload();
+    await joinCall(page);
+
+    await page.getByRole('button', { name: 'Quadro de som' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quadro de som' });
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'sino.wav', mimeType: 'audio/wav', buffer: silentWav(2) });
+    await dialog.getByRole('textbox', { name: 'Nome do som' }).fill('Sino');
+    await dialog.getByRole('button', { name: 'Acrescentar' }).click();
+    const clip = dialog.getByRole('button', { name: 'Sino', exact: true });
+    await expect(clip).toBeVisible();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+
+    await clip.click();
+    await expect.poll(() => ownSoundsHeard(page)).toBe(1);
+    await ana.context.close();
   });
 });
 

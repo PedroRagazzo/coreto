@@ -4,7 +4,7 @@ import { Check, Keyboard, Music2, Play, Square, Trash2, Upload, Volume2, X } fro
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatKeybind, sameKeys } from '../lib/keybinds';
 import { SOUND_GAIN_RANGE } from '../lib/settings';
-import { SOUNDBOARD_HEAR_MINE_KEY, SOUNDBOARD_VOLUME_KEY } from '../lib/soundboard';
+import { SOUNDBOARD_VOLUME_KEY } from '../lib/soundboard';
 import { useKeybindRecorder } from '../lib/useKeybindRecorder';
 import { useRealtime } from '../state/realtime';
 import { useSettings } from '../state/settings';
@@ -13,7 +13,7 @@ import { fieldClass, Modal } from './Modal';
 /** O alvo da gravação quando o atalho é o de parar os sons (nenhum som tem esse id). */
 const STOP_TARGET = ':parar';
 
-/** Preferências só deste computador (volume do quadro e se você ouve o que toca). */
+/** Preferência só deste computador (o volume do quadro). */
 function usePref<T>(key: string, fallback: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -46,7 +46,6 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   const inCall = Boolean(state.myVoice.channelId);
   const deafened = state.myVoice.deafened;
   const [volume, setVolume] = usePref(SOUNDBOARD_VOLUME_KEY, 0.8);
-  const [hearMine, setHearMine] = usePref(SOUNDBOARD_HEAR_MINE_KEY, true);
   const [error, setError] = useState<string | null>(null);
   const { settings, update } = useSettings();
   const binds = settings.soundKeybinds;
@@ -95,7 +94,7 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
 
   async function play(clip: SoundClip) {
     setError(null);
-    setError(await actions.playSound(clip, volume * (gains[clip.id] ?? 1), hearMine ? 0.8 : 0));
+    setError(await actions.playSound(clip, volume * (gains[clip.id] ?? 1)));
   }
 
   function setGain(clipId: string, gain: number) {
@@ -207,11 +206,6 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
           </button>
         )}
       </div>
-      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" checked={hearMine} onChange={(e) => setHearMine(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
-        Ouvir o som que eu toco
-        <span className="text-xs text-faint">(com caixa de som, desligue: o microfone repete o som)</span>
-      </label>
 
       {error && (
         <p role="alert" className="mt-3 text-sm text-dnd">

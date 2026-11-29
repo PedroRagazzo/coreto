@@ -13,7 +13,7 @@ import {
   toGlobalAccelerator,
   toScanSpec,
 } from '../lib/keybinds';
-import { readSoundboardPrefs } from '../lib/soundboard';
+import { readSoundboardVolume } from '../lib/soundboard';
 import { playSound } from '../lib/sounds';
 import { useRealtime } from '../state/realtime';
 import { useSettings } from '../state/settings';
@@ -157,8 +157,7 @@ export function Shortcuts() {
       .flat()
       .find((c) => c.id === bind.clipId);
     if (!clip) return;
-    const { volume, hearMine } = readSoundboardPrefs();
-    void actionsRef.current.playSound(clip, volume * (latest.current.soundVolumes[clip.id] ?? 1), hearMine ? 0.8 : 0);
+    void actionsRef.current.playSound(clip, readSoundboardVolume() * (latest.current.soundVolumes[clip.id] ?? 1));
   });
 
   // Na janela do Coreto.

@@ -305,11 +305,11 @@ export function createVoiceActions(ctx: ActionContext) {
 
     removeSound: (id) => ask(ctx, (s) => s.timeout(10_000).emitWithAck('sound:remove', { id })),
 
-    async playSound(clip, volume, monitor) {
+    async playSound(clip, volume) {
       const voice = voiceRef.current;
       if (!voice) return 'Entre em um canal de voz para usar o quadro de som.';
       try {
-        await voice.playSound(clip.id, () => fetchSound(clip.id), volume, monitor);
+        await voice.playSound(clip.id, () => fetchSound(clip.id), volume);
         return null;
       } catch (err) {
         return err instanceof Error ? err.message : 'Não foi possível tocar o som.';

@@ -140,8 +140,8 @@ export interface RealtimeActions {
   /** Envia um som para o quadro de som do espaço. Resolve com o erro, ou `null`. */
   addSound(spaceId: Id, file: File, name: string, emoji: string | null): Promise<string | null>;
   removeSound(id: Id): Promise<string | null>;
-  /** Toca o som para a chamada (e para você, se `monitor` > 0). Resolve com o erro, ou `null`. */
-  playSound(clip: SoundClip, volume: number, monitor: number): Promise<string | null>;
+  /** Toca o som para a chamada toda, inclusive para você. Resolve com o erro, ou `null`. */
+  playSound(clip: SoundClip, volume: number): Promise<string | null>;
   /** Corta os sons que estão tocando. */
   stopSounds(): void;
   /** Fixa a mensagem (ou desafixa). Resolve com o erro, ou `null`. */
