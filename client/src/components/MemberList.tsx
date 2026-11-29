@@ -1,11 +1,12 @@
 import type { Id, Member, User } from '@shared/models';
-import { Trash2, X } from 'lucide-react';
+import { EyeOff, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useRealtime } from '../state/realtime';
 import { displayNameOf, roleColorOf } from '../state/selectors';
 import { MemberTag } from './MemberTag';
 import { Avatar } from './Avatar';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
+import { MaskDialog } from './MaskDialog';
 
 interface Entry {
   member: Member;
@@ -60,17 +61,22 @@ interface MemberGroupProps {
 function MemberGroup({ title, entries, onMessage, dimmed = false }: MemberGroupProps) {
   const { state } = useRealtime();
   const [deleting, setDeleting] = useState<{ userId: Id; name: string } | null>(null);
-  if (entries.length === 0) return null;
+  const [masking, setMasking] = useState<{ userId: Id; name: string } | null>(null);
+  // Um grupo vazio some, a não ser que ainda haja uma janela aberta a partir dele (a pessoa mudou de grupo).
+  if (entries.length === 0 && !deleting && !masking) return null;
 
   return (
-    <section className="mb-5">
-      <h3 className="px-2 pb-1 text-xs font-semibold tracking-wide text-faint uppercase">
-        {title} — {entries.length}
-      </h3>
+    <section className={entries.length > 0 ? 'mb-5' : undefined}>
+      {entries.length > 0 && (
+        <h3 className="px-2 pb-1 text-xs font-semibold tracking-wide text-faint uppercase">
+          {title} — {entries.length}
+        </h3>
+      )}
       <ul>
         {entries.map(({ user, name }) => {
           // Clicar em alguém abre a conversa direta; não vale para você mesmo nem para robôs.
           const canMessage = user.id !== state.me?.id && !user.isBot;
+          const masked = state.masks[user.id] !== undefined;
           return (
             <li key={user.id} className="group relative">
               <button
@@ -91,6 +97,20 @@ function MemberGroup({ title, entries, onMessage, dimmed = false }: MemberGroupP
                 </span>
                 <MemberTag user={user} className="shrink-0" />
               </button>
+              {/* Só o administrador geral vê: a máscara da conta (ligada, o botão fica sempre à mostra). */}
+              {state.superAdmin && canMessage && (
+                <button
+                  type="button"
+                  onClick={() => setMasking({ userId: user.id, name })}
+                  aria-label={`Máscara da conta de ${name}${masked ? ' (ligada)' : ''}`}
+                  title={masked ? 'Máscara ligada' : 'Máscara da conta'}
+                  className={`absolute top-1/2 right-8 -translate-y-1/2 rounded p-1.5 hover:bg-hover hover:text-fg focus:opacity-100 group-hover:opacity-100 touch:opacity-100 ${
+                    masked ? 'text-idle opacity-100' : 'text-faint opacity-0'
+                  }`}
+                >
+                  <EyeOff size={14} aria-hidden />
+                </button>
+              )}
               {/* Só o administrador geral vê: exclui a conta (com confirmação). */}
               {state.superAdmin && canMessage && (
                 <button
@@ -108,6 +128,7 @@ function MemberGroup({ title, entries, onMessage, dimmed = false }: MemberGroupP
         })}
       </ul>
       {deleting && <DeleteAccountDialog userId={deleting.userId} name={deleting.name} onClose={() => setDeleting(null)} />}
+      {masking && <MaskDialog userId={masking.userId} name={masking.name} onClose={() => setMasking(null)} />}
     </section>
   );
 }

@@ -153,8 +153,8 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   window.addEventListener('pagehide', saveCallForReload);
 
   socket.on('unread:bump', ({ channelId, spaceId }) => dispatch({ type: 'unread:bump', channelId, spaceId }));
-  socket.on('session:ready', ({ user, spaces, directs, directUsers, mentions, unread, superAdmin }) => {
-    dispatch({ type: 'session', user, spaces, directs, directUsers, mentions, unread, superAdmin });
+  socket.on('session:ready', ({ user, spaces, directs, directUsers, mentions, unread, superAdmin, masks }) => {
+    dispatch({ type: 'session', user, spaces, directs, directUsers, mentions, unread, superAdmin, masks });
     recordBack();
     // Na primeira conexão abre o primeiro espaço; nas reconexões, reabre o atual.
     // Ao recarregar no meio de uma chamada, abre o espaço dela.
@@ -180,6 +180,9 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
       });
     }
   });
+  socket.on('account:masks', ({ masks }) => dispatch({ type: 'account:masks', masks }));
+  // O que está na tela precisa ser buscado de novo; a chamada em andamento volta sozinha depois (ver `saveCallForReload`).
+  socket.on('session:reload', () => window.location.reload());
   socket.on('account:deleted', ({ userId }) => dispatch({ type: 'account:deleted', userId }));
   socket.on('space:created', (space) => dispatch({ type: 'space:created', space }));
   socket.on('space:updated', (space) => dispatch({ type: 'space:updated', space }));

@@ -193,7 +193,7 @@ export function registerManagement(io: IO, socket: AppSocket, store: Store, limi
     for (const userId of mentioned) {
       io.to(rooms.user(userId)).emit('mentions:update', { channelId: channel.id, spaceId: channel.spaceId, count: 0 });
     }
-    for (const session of store.voiceIn(channel.id)) {
+    for (const session of store.sessionsIn(channel.id)) {
       endVoiceSession(io, store, session, 'O canal de voz em que você estava foi excluído.');
     }
     io.socketsLeave(rooms.channel(channel.id));

@@ -14,6 +14,7 @@ import { registerDiagnostics } from './realtime/diagnostics.js';
 import { registerDirect } from './realtime/direct.js';
 import { registerAdmin } from './realtime/admin.js';
 import { registerManagement } from './realtime/manage.js';
+import { applyMaskChange, installMaskFilter } from './realtime/mask.js';
 import { joinPublicSpaces } from './realtime/membership.js';
 import { registerEmbeds } from './realtime/embeds.js';
 import { registerPresence } from './realtime/presence.js';
@@ -152,6 +153,9 @@ export async function startServer(
   });
 
   const io: IO = new Server(httpServer, { cors: { origin: clientOrigins } });
+  installMaskFilter(io, store.masks);
+  store.masks.onExpire = (userId) => applyMaskChange(io, store, userId);
+  const isMasked = (userId: Id) => store.masks.get(userId) !== null;
 
   // Só entra quem tem um token de sessão válido (obtido em POST /login).
   io.use((socket, next) => {
@@ -185,14 +189,16 @@ export async function startServer(
       else openSockets.delete(userId);
     });
     registerPresence(io, socket, store, limits);
-    registerChat(io, socket, store, uploads, limits, (message, channel) => music?.onMessage(message, channel));
+    registerChat(io, socket, store, uploads, limits, (message, channel) => {
+      if (!isMasked(message.authorId)) music?.onMessage(message, channel);
+    });
     registerEmbeds(socket, store, embeds, limits);
     registerDirect(socket, store, limits);
     registerManagement(io, socket, store, limits);
     registerAdmin(io, socket, store, uploads, limits);
     registerVoice(io, socket, store, ice, sfu, limits);
     registerDiagnostics(socket, ice, limits);
-    registerMusic(socket, () => music, limits);
+    registerMusic(socket, () => music, limits, isMasked);
     registerSounds(io, socket, store, uploads, limits);
   });
 

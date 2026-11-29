@@ -30,6 +30,9 @@ model User {
   avatarColor   String               @db.VarChar(7)
   isBot         Boolean              @default(false)
   createdAt     DateTime             @default(now())
+  /// Máscara da conta (server/src/mask.ts): desde quando e até quando ela vê o Coreto parado. Nulos = sem máscara.
+  maskedSince   DateTime?
+  maskedUntil   DateTime?
   sessions      Session[]
   ownedSpaces   Space[]              @relation("SpaceOwner")
   memberships   Member[]

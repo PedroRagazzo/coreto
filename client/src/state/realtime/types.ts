@@ -1,6 +1,7 @@
 // As ações do reducer (o que muda no estado) e as ações que os componentes chamam (`RealtimeActions`).
 
 import type { ConnectionQuality } from '@shared/connection-quality';
+import type { AccountMask } from '@shared/mask';
 import type {
   Channel,
   DirectConversation,
@@ -49,7 +50,9 @@ export type Action =
       mentions: MentionCount[];
       unread: UnreadCount[];
       superAdmin: boolean;
+      masks: AccountMask[];
     }
+  | { type: 'account:masks'; masks: AccountMask[] }
   | { type: 'account:deleted'; userId: Id }
   | { type: 'unread:bump'; channelId: Id; spaceId: Id | null }
   | { type: 'unread:clear'; channelId: Id }
@@ -124,6 +127,8 @@ export interface RealtimeActions {
   deleteSpace(): Promise<string | null>;
   /** Só o administrador geral: exclui a conta de alguém, com tudo dela. */
   deleteAccount(userId: Id): Promise<string | null>;
+  /** Só o administrador geral: liga a máscara da conta até `until` (ISO), ou a tira com `null`. */
+  setMask(userId: Id, until: string | null): Promise<string | null>;
   /** Cria um canal no espaço aberto e abre ele, se for de texto. Resolve com erro ou `null`. */
   createChannel(req: Omit<CreateChannelRequest, 'spaceId'>): Promise<string | null>;
   /** Altera nome, tópico ou categoria. Resolve com erro ou `null`. */

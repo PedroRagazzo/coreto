@@ -1,4 +1,4 @@
-import type { Id, MentionCount, PresenceStatus, UnreadCount } from '../../../shared/src/models.js';
+import type { DirectConversation, Id, MentionCount, PresenceStatus, UnreadCount } from '../../../shared/src/models.js';
 import type { RateLimits } from '../rate-limit.js';
 import type { Store } from '../store.js';
 import { otherParticipant } from './direct.js';
@@ -18,17 +18,18 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
   connectionCount.set(userId, count);
   if (count === 1) setStatus(io, store, userId, 'online');
 
-  const directs = store.directsFor(userId);
-  const directUsers = directs.flatMap((c) => store.users.get(otherParticipant(c, userId)) ?? []);
-  const ready = (mentions: MentionCount[], unread: UnreadCount[]) =>
+  const ready = (directs: DirectConversation[], mentions: MentionCount[], unread: UnreadCount[]) =>
     socket.emit('session:ready', {
       user,
       spaces: store.spacesForUser(userId),
       directs,
-      directUsers,
+      directUsers: directs
+        .flatMap((c) => store.users.get(otherParticipant(c, userId)) ?? [])
+        .map((other) => store.userAsSeenBy(userId, other)),
       mentions,
       unread,
       superAdmin: store.isSuperAdmin(userId),
+      masks: store.isSuperAdmin(userId) ? store.masks.list() : [],
     });
   // Cada contador falha sozinho: sem ele a sessão funciona do mesmo jeito, só sem o número.
   const counted = <T>(what: string, promise: Promise<T[]>): Promise<T[]> =>
@@ -36,13 +37,19 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
       console.error(`[session:ready] ${what}`, err);
       return [];
     });
-  void Promise.all([counted('menções', store.mentionCounts(userId)), counted('não lidas', store.unreadCounts(userId))]).then(([mentions, unread]) =>
-    ready(mentions, unread),
-  );
+  // Com a máscara, nenhum contador: o que chegou de novo não existe para a pessoa.
+  const masked = store.masks.get(userId) !== null;
+  void Promise.all([
+    counted('conversas', store.visibleDirectsFor(userId)),
+    masked ? [] : counted('menções', store.mentionCounts(userId)),
+    masked ? [] : counted('não lidas', store.unreadCounts(userId)),
+  ]).then(([directs, mentions, unread]) => ready(directs, mentions, unread));
 
   // A pessoa leu o canal ou a conversa até agora (só vale onde ela pode ler).
   socket.on('read:mark', (req) => {
     if (!limits.readMark.take(userId)) return;
+    // Com a máscara a pessoa não viu o que veio de novo: nada vira "lido", para aparecer quando a máscara acabar.
+    if (store.masks.get(userId)) return;
     const target = messageTarget(store, userId, req?.channelId, 'read');
     if (target) store.markRead(userId, target.id).catch((err: unknown) => console.error('[read:mark]', err));
   });

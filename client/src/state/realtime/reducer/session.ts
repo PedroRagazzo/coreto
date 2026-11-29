@@ -1,5 +1,6 @@
 // Conexão, sessão, espaços, canais, conversas diretas, navegação, presença, menções e não lidas.
 
+import type { AccountMask } from '@shared/mask';
 import type { Id, MentionCount, Message, UnreadCount, VoiceParticipant } from '@shared/models';
 import { deletedReply } from '@shared/reply';
 import type { RealtimeState } from '../state';
@@ -27,11 +28,20 @@ export function session(state: RealtimeState, action: ActionOf<'session'>): Real
     connectionError: null,
     me: action.user,
     superAdmin: action.superAdmin,
+    masks: masksById(action.masks),
     spaces: action.spaces,
     users,
     directs,
     mentions,
   };
+}
+
+/** `?? []`: um servidor de antes da máscara não manda a lista. */
+const masksById = (masks: AccountMask[] | undefined): Record<Id, AccountMask> =>
+  Object.fromEntries((masks ?? []).map((mask) => [mask.userId, mask]));
+
+export function accountMasks(state: RealtimeState, action: ActionOf<'account:masks'>): RealtimeState {
+  return { ...state, masks: masksById(action.masks) };
 }
 
 /** Uma conta foi excluída: some das listas, junto com as mensagens dela e as conversas diretas com ela. */

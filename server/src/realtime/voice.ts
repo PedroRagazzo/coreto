@@ -6,7 +6,7 @@
 // assiste a quem (`streaming`/`watching` na lista da sala). Quem transmite
 // lê essa lista e manda o vídeo apenas para quem está assistindo.
 
-import { MAX_WATCHED_STREAMS, type Id } from '../../../shared/src/models.js';
+import { MAX_WATCHED_STREAMS, type Id, type VoiceParticipant } from '../../../shared/src/models.js';
 import { Permission } from '../../../shared/src/permissions.js';
 import type { SignalPayload } from '../../../shared/src/protocol.js';
 import { toParticipant, type Store, type VoiceSession } from '../store.js';
@@ -52,10 +52,18 @@ function isSignal(value: unknown): value is SignalPayload {
 
 export function broadcastRoster(io: IO, store: Store, spaceId: Id, channelId: Id): void {
   const participants = store.voiceIn(channelId).map(toParticipant);
+  // Quem entrou com a máscara só vê a si mesmo, e recebe a própria lista direto (o filtro das salas segura a dos outros).
+  for (const session of store.sessionsIn(channelId)) {
+    if (session.hidden) sendOwnRoster(io, session, [toParticipant(session)]);
+  }
   // Quem está na chamada recebe também pela sala de voz: ao abrir outro espaço, o socket sai da sala do espaço da chamada
   // e, sem isto, a lista de quem está nela (e de quem assiste à sua tela) pararia de chegar. O Socket.IO não repete o aviso
   // para quem está nas duas salas.
   io.to(rooms.space(spaceId)).to(rooms.voice(channelId)).emit('voice:update', { channelId, participants });
+}
+
+function sendOwnRoster(io: IO, session: VoiceSession, participants: VoiceParticipant[]): void {
+  io.sockets.sockets.get(session.socketId)?.emit('voice:update', { channelId: session.channelId, participants });
 }
 
 /**
@@ -64,6 +72,12 @@ export function broadcastRoster(io: IO, store: Store, spaceId: Id, channelId: Id
  */
 export function endVoiceSession(io: IO, store: Store, session: VoiceSession, reason?: string): void {
   store.voice.delete(session.userId);
+  // A sessão com máscara ninguém conhecia: só a própria pessoa precisa saber que acabou.
+  if (session.hidden) {
+    if (reason) io.to(session.socketId).emit('voice:ended', { reason });
+    sendOwnRoster(io, session, []);
+    return;
+  }
   for (const observer of store.voiceObservers) observer.sessionEnded?.(session);
   if (session.streaming) stopWatchersOf(store, session);
   if (reason) io.to(session.socketId).emit('voice:ended', { reason });
@@ -104,8 +118,11 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
       endSession(previous, otherWindow ? 'Você entrou em uma chamada em outra janela.' : undefined);
     }
 
-    const peers = store.voiceIn(channel.id).map((s) => s.userId);
+    // Com a máscara a sala parece vazia: sem ninguém para ligar, sem servidor de mídia e sem avisar ninguém.
+    const hidden = store.masks.get(userId) !== null;
+    const peers = hidden ? [] : store.voiceIn(channel.id).map((s) => s.userId);
     store.voice.set(userId, {
+      hidden,
       userId,
       channelId: channel.id,
       spaceId: channel.spaceId,
@@ -120,14 +137,14 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
       streamPreview: null,
       streamPreviewAt: 0,
     });
-    void socket.join(rooms.voice(channel.id));
+    if (!hidden) void socket.join(rooms.voice(channel.id));
     broadcastRoster(io, store, channel.spaceId, channel.id);
     ack({
       ok: true,
-      data: { peers, iceServers: ice.iceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: Boolean(sfu?.ready()) },
+      data: { peers, iceServers: ice.iceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !hidden && Boolean(sfu?.ready()) },
     });
     const session = store.voice.get(userId);
-    if (session) for (const observer of store.voiceObservers) observer.sessionStarted?.(session);
+    if (session && !hidden) for (const observer of store.voiceObservers) observer.sessionStarted?.(session);
   });
 
   socket.on('voice:leave', leave);
@@ -199,7 +216,7 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     if (!limits.sfuToken.take(userId)) return ack(TOO_FAST);
     const session = mySession();
     if (!session) return ack({ ok: false, error: 'Entre em um canal de voz primeiro.' });
-    if (!sfu?.ready()) return ack({ ok: false, error: 'O servidor de mídia não está disponível.' });
+    if (session.hidden || !sfu?.ready()) return ack({ ok: false, error: 'O servidor de mídia não está disponível.' });
     const canPublish = Boolean(channelWithPermission(store, userId, session.channelId, 'voice', Permission.STREAM));
     ack({ ok: true, data: { url: sfu.url, token: sfu.token({ userId, channelId: session.channelId, canPublish }) } });
   });
@@ -218,7 +235,8 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     if (!limits.read.take(userId)) return ack(TOO_FAST);
     const streamer = typeof req?.userId === 'string' ? store.voice.get(req.userId) : undefined;
     // Quem pode entrar no canal vê a prévia (a lista da sala já mostra quem está ao vivo), mesmo sem estar na chamada.
-    if (!streamer?.streaming || !channelWithPermission(store, userId, streamer.channelId, 'voice', Permission.CONNECT)) {
+    const unseen = !streamer?.streaming || streamer.hidden || store.masks.get(userId) !== null;
+    if (unseen || !channelWithPermission(store, userId, streamer.channelId, 'voice', Permission.CONNECT)) {
       return ack({ ok: false, error: 'Essa transmissão não está disponível.' });
     }
     ack({ ok: true, data: { image: streamer.streamPreview } });
@@ -230,7 +248,8 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     const session = mySession();
     const streamer = typeof req?.userId === 'string' ? store.voice.get(req.userId) : undefined;
     if (!session) return ack({ ok: false, error: 'Entre no canal de voz para assistir.' });
-    if (!streamer?.streaming || streamer.channelId !== session.channelId || streamer.userId === userId) {
+    const unseen = session.hidden || streamer?.hidden;
+    if (unseen || !streamer?.streaming || streamer.channelId !== session.channelId || streamer.userId === userId) {
       return ack({ ok: false, error: 'Essa transmissão não está disponível.' });
     }
     if (!session.watching.includes(streamer.userId)) {
@@ -259,7 +278,7 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     if (!limits.voiceSignal.take(userId)) return;
     const me = store.voice.get(userId);
     const target = typeof req?.to === 'string' ? store.voice.get(req.to) : undefined;
-    if (!me || me.socketId !== socket.id || !target || target.channelId !== me.channelId) return;
+    if (!me || me.socketId !== socket.id || !target || target.channelId !== me.channelId || me.hidden || target.hidden) return;
     if (!isSignal(req.signal)) return;
     // Quem vive no servidor (o bot de música) recebe a sinalização direto, sem passar por um socket.
     for (const observer of store.voiceObservers) {

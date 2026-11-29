@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { MAX_REACTION_KINDS, isReactionEmoji } from '../../../shared/src/emoji.js';
 import { mentionedUserIds, typedLength } from '../../../shared/src/markup.js';
 import { SEARCH_PAGE_SIZE, searchWords } from '../../../shared/src/search.js';
-import type { Channel, Id, Message } from '../../../shared/src/models.js';
+import type { Channel, DirectConversation, Id, Message } from '../../../shared/src/models.js';
 import { hasPermission, Permission } from '../../../shared/src/permissions.js';
 import { checkPoll, checkRoulette, rouletteContent } from '../../../shared/src/polls.js';
 import {
@@ -11,13 +11,16 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_STORED_MESSAGE_LENGTH,
   MAX_PINS_PER_CHANNEL,
+  type ServerToClientEvents,
 } from '../../../shared/src/protocol.js';
+import { hiddenFromMask } from '../mask.js';
 import { TOO_FAST, type RateLimits } from '../rate-limit.js';
 import { AttachmentUnavailableError, type Store } from '../store.js';
 import type { UploadDir } from '../uploads.js';
-import { directPayload, otherParticipant, participantRooms } from './direct.js';
+import { directPayload, directPayloadSeenBy, otherParticipant, participantRooms } from './direct.js';
 import { bumpUnread } from './unread.js';
 import { isFunction, messageTarget, storageError, type MessageTarget } from './guards.js';
+import { echoToMasked } from './mask.js';
 import { rooms, type AppSocket, type IO } from './types.js';
 
 const MAX_HISTORY_PAGE = 100;
@@ -108,7 +111,7 @@ export function registerChat(
     const before = typeof req.before === 'string' ? req.before : undefined;
     const after = typeof req.after === 'string' ? req.after : undefined;
     try {
-      ack({ ok: true, data: await store.history(target.id, { before, after }, limit) });
+      ack({ ok: true, data: await store.history(target.id, { before, after }, limit, store.maskViewOf(userId)) });
     } catch (err) {
       ack(storageError('channel:history', err));
     }
@@ -143,9 +146,7 @@ export function registerChat(
       if (err instanceof AttachmentUnavailableError) return ack({ ok: false, error: err.message });
       return ack(storageError('message:send', err));
     }
-    if (target.kind === 'direct') {
-      io.to(audienceOf(target)).emit('dm:upsert', directPayload(store, target.conversation));
-    }
+    if (target.kind === 'direct') announceDirect(target.conversation);
     io.to(audienceOf(target)).emit('message:new', message);
     bumpUnread(io, store, target.id, userId);
     ack({ ok: true, data: message });
@@ -159,7 +160,14 @@ export function registerChat(
   const locate = async (messageId: unknown) => {
     const message = typeof messageId === 'string' ? await store.findMessage(messageId) : null;
     const target = message ? messageTarget(store, userId, message.channelId, 'read') : null;
-    return message && target ? { message, target } : null;
+    if (!message || !target || hiddenFromMask(store.maskViewOf(userId), message)) return null;
+    return { message, target };
+  };
+
+  /** Avisa os dois lados de uma conversa direta que ela existe ou mudou. */
+  const announceDirect = (conversation: DirectConversation) => {
+    io.to(participantRooms(conversation)).emit('dm:upsert', directPayload(store, conversation));
+    echoToMasked(io, store, userId, 'dm:upsert', directPayloadSeenBy(store, userId, conversation));
   };
 
   // Reagir vale onde a pessoa pode ler (como no Discord, dá para reagir em canais só de leitura).
@@ -174,7 +182,9 @@ export function registerChat(
       const result = await store.toggleReaction(message.id, userId, req.emoji, MAX_REACTION_KINDS);
       if (result === 'full') return ack({ ok: false, error: `Esta mensagem já tem ${MAX_REACTION_KINDS} emojis diferentes.` });
       const reactions = await store.reactionsOf(message.id);
-      io.to(audienceOf(target)).emit('message:reactions', { channelId: message.channelId, messageId: message.id, reactions });
+      const changed = { channelId: message.channelId, messageId: message.id, reactions };
+      io.to(audienceOf(target)).emit('message:reactions', changed);
+      echoToMasked(io, store, userId, 'message:reactions', changed);
       ack({ ok: true, data: null });
     } catch (err) {
       ack(storageError('reaction:toggle', err));
@@ -197,7 +207,7 @@ export function registerChat(
     } catch (err) {
       return ack(storageError('poll:create', err));
     }
-    if (target.kind === 'direct') io.to(audienceOf(target)).emit('dm:upsert', directPayload(store, target.conversation));
+    if (target.kind === 'direct') announceDirect(target.conversation);
     io.to(audienceOf(target)).emit('message:new', message);
     bumpUnread(io, store, target.id, userId);
     ack({ ok: true, data: message });
@@ -225,6 +235,11 @@ export function registerChat(
     await postSpecial(target, ack, rouletteContent(checked.value.title), { roulette: checked.value });
   });
 
+  const announcePoll = (target: MessageTarget, changed: Parameters<ServerToClientEvents['poll:updated']>[0]) => {
+    io.to(audienceOf(target)).emit('poll:updated', changed);
+    echoToMasked(io, store, userId, 'poll:updated', changed);
+  };
+
   // Votar e girar valem onde a pessoa pode ler, como reagir (num canal só de leitura dá para votar).
   const pollActionAllowed = () => limits.pollAction.take(userId);
 
@@ -241,12 +256,9 @@ export function registerChat(
       const result = await store.setPinned(found.message, userId, req.pinned, MAX_PINS_PER_CHANNEL);
       if (result === 'full') return ack({ ok: false, error: `Já há ${MAX_PINS_PER_CHANNEL} mensagens fixadas aqui. Desafixe uma antes.` });
       if (result.pinnedAt !== found.message.pinnedAt) {
-        io.to(audienceOf(target)).emit('message:pinned', {
-          channelId: result.channelId,
-          messageId: result.id,
-          pinnedAt: result.pinnedAt,
-          pinnedById: result.pinnedById,
-        });
+        const changed = { channelId: result.channelId, messageId: result.id, pinnedAt: result.pinnedAt, pinnedById: result.pinnedById };
+        io.to(audienceOf(target)).emit('message:pinned', changed);
+        echoToMasked(io, store, userId, 'message:pinned', changed);
       }
       ack({ ok: true, data: null });
     } catch (err) {
@@ -260,7 +272,7 @@ export function registerChat(
     const target = messageTarget(store, userId, req?.channelId, 'read');
     if (!target) return ack({ ok: false, error: 'Canal indisponível.' });
     try {
-      ack({ ok: true, data: await store.pinnedMessages(target.id, MAX_PINS_PER_CHANNEL) });
+      ack({ ok: true, data: await store.pinnedMessages(target.id, MAX_PINS_PER_CHANNEL, store.maskViewOf(userId)) });
     } catch (err) {
       ack(storageError('pins:list', err));
     }
@@ -277,7 +289,7 @@ export function registerChat(
       const poll = await store.toggleVote(message.id, req.optionId, userId);
       if (poll === 'closed') return ack({ ok: false, error: 'Esta enquete já foi encerrada.' });
       if (poll === 'unknown') return ack({ ok: false, error: 'Opção não encontrada.' });
-      io.to(audienceOf(target)).emit('poll:updated', { channelId: message.channelId, messageId: message.id, poll });
+      announcePoll(target, { channelId: message.channelId, messageId: message.id, poll });
       ack({ ok: true, data: null });
     } catch (err) {
       ack(storageError('poll:vote', err));
@@ -299,7 +311,7 @@ export function registerChat(
       }
       const poll = await store.closePoll(message.id);
       if (!poll) return ack({ ok: false, error: 'Enquete não encontrada.' });
-      io.to(audienceOf(target)).emit('poll:updated', { channelId: message.channelId, messageId: message.id, poll });
+      announcePoll(target, { channelId: message.channelId, messageId: message.id, poll });
       ack({ ok: true, data: null });
     } catch (err) {
       ack(storageError('poll:close', err));
@@ -317,7 +329,9 @@ export function registerChat(
       const roulette = await store.spinRoulette(message.id, userId, (count) => randomInt(count));
       if (roulette === 'already') return ack({ ok: false, error: 'Esta roleta já foi girada.' });
       if (roulette === 'unknown') return ack({ ok: false, error: 'Roleta não encontrada.' });
-      io.to(audienceOf(target)).emit('roulette:spun', { channelId: message.channelId, messageId: message.id, roulette });
+      const spun = { channelId: message.channelId, messageId: message.id, roulette };
+      io.to(audienceOf(target)).emit('roulette:spun', spun);
+      echoToMasked(io, store, userId, 'roulette:spun', spun);
       ack({ ok: true, data: null });
     } catch (err) {
       ack(storageError('roulette:spin', err));
@@ -376,7 +390,9 @@ export function registerChat(
       }
       const mentioned = await store.mentionedIn(message.id);
       await store.deleteMessage(message.id);
-      io.to(audienceOf(target)).emit('message:deleted', { channelId: message.channelId, messageId: message.id });
+      const gone = { channelId: message.channelId, messageId: message.id };
+      io.to(audienceOf(target)).emit('message:deleted', gone);
+      echoToMasked(io, store, userId, 'message:deleted', gone);
       ack({ ok: true, data: null });
       uploads.remove(message.attachments.map((a) => a.id)).catch(logError('upload'));
       if (target.kind === 'channel' && mentioned.length > 0) {
@@ -404,7 +420,7 @@ export function registerChat(
     try {
       const found = await locate(req?.messageId);
       if (!found) return ack({ ok: false, error: 'Mensagem não encontrada.' });
-      const context = await store.context(found.message);
+      const context = await store.context(found.message, undefined, store.maskViewOf(userId));
       ack({ ok: true, data: { channelId: found.message.channelId, ...context } });
     } catch (err) {
       ack(storageError('message:context', err));
@@ -444,7 +460,8 @@ export function registerChat(
     }
 
     try {
-      ack({ ok: true, data: await store.search({ ...where, words, authorId, has, before }, SEARCH_PAGE_SIZE) });
+      const view = store.maskViewOf(userId);
+      ack({ ok: true, data: await store.search({ ...where, words, authorId, has, before }, SEARCH_PAGE_SIZE, view) });
     } catch (err) {
       ack(storageError('message:search', err));
     }
@@ -452,6 +469,8 @@ export function registerChat(
 
   socket.on('mentions:ack', async (req) => {
     if (!limits.readMark.take(userId)) return;
+    // Como o "lido" (presence.ts): com a máscara, as menções ficam guardadas.
+    if (store.masks.get(userId)) return;
     const channel = typeof req?.channelId === 'string' ? store.channels.get(req.channelId) : undefined;
     if (!channel) return;
     try {

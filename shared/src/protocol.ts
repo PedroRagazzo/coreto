@@ -1,5 +1,6 @@
 // Contrato dos eventos socket.io. Servidor e cliente tipam o socket com estas interfaces.
 
+import type { AccountMask } from './mask.js';
 import type {
   Attachment,
   Channel,
@@ -312,6 +313,11 @@ export interface ClientToServerEvents {
    * espaços que ela era dona passam para quem excluiu. Não vale para si mesmo, para robôs nem para outros administradores gerais.
    */
   'account:delete': (req: { userId: Id }, ack: (res: Ack<null>) => void) => void;
+  /**
+   * Só o administrador geral: liga (ou muda o prazo de) a máscara de uma conta até `until` (ISO), ou a tira com `null`.
+   * Responde com as máscaras em vigor. Ver shared/src/mask.ts.
+   */
+  'account:mask': (req: { userId: Id; until: string | null }, ack: (res: Ack<AccountMask[]>) => void) => void;
   'typing:start': (req: { channelId: Id }) => void;
   /** O usuário viu o canal: zera as menções dele ali. */
   'mentions:ack': (req: { channelId: Id }) => void;
@@ -360,7 +366,13 @@ export interface ServerToClientEvents {
     unread: UnreadCount[];
     /** É administrador geral (pode excluir contas). */
     superAdmin: boolean;
+    /** As máscaras de conta em vigor; vazia para quem não é administrador geral. */
+    masks: AccountMask[];
   }) => void;
+  /** As máscaras em vigor mudaram; só chega ao administrador geral. */
+  'account:masks': (payload: { masks: AccountMask[] }) => void;
+  /** O servidor pede que a página recarregue (a chamada em andamento volta sozinha). */
+  'session:reload': () => void;
   /** Um espaço novo foi criado; todos os usuários já são membros dele. */
   'space:created': (space: Space) => void;
   'space:updated': (space: Space) => void;

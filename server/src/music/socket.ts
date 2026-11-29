@@ -27,17 +27,25 @@ export function readControl(raw: unknown): MusicControl | null {
   return null;
 }
 
-export function registerMusic(socket: AppSocket, getBot: () => MusicBot | null, limits: RateLimits): void {
+export function registerMusic(
+  socket: AppSocket,
+  getBot: () => MusicBot | null,
+  limits: RateLimits,
+  /** Contas que o robô não atende (as com máscara: ele entraria numa sala que, para elas, está vazia). */
+  isBlocked: (userId: string) => boolean = () => false,
+): void {
   const { userId } = socket.data;
   // Um clique nervoso passa, uma enxurrada não (vale para a pessoa toda, não para cada janela dela).
   const tooFast = () => !limits.music.take(userId);
   const NOT_ON = 'O bot de música não está ligado neste servidor.';
   const FAILED = 'Não consegui fazer isso agora. Tente de novo.';
+  const UNAVAILABLE = 'O bot de música não está disponível agora.';
 
   socket.on('music:play', async (req, ack) => {
     if (!isFunction(ack)) return;
     const bot = getBot();
     if (!bot) return ack({ ok: false, error: NOT_ON });
+    if (isBlocked(userId)) return ack({ ok: false, error: UNAVAILABLE });
     if (tooFast()) return ack({ ok: false, error: 'Devagar: muitos pedidos seguidos.' });
     const input = typeof req?.input === 'string' ? req.input.trim().slice(0, MAX_INPUT_LENGTH) : '';
     try {
@@ -53,6 +61,7 @@ export function registerMusic(socket: AppSocket, getBot: () => MusicBot | null, 
     if (!isFunction(ack)) return;
     const bot = getBot();
     if (!bot) return ack({ ok: false, error: NOT_ON });
+    if (isBlocked(userId)) return ack({ ok: false, error: UNAVAILABLE });
     if (tooFast()) return ack({ ok: false, error: 'Devagar: muitos pedidos seguidos.' });
     const control = readControl(req);
     if (!control) return ack({ ok: false, error: 'Pedido inválido.' });

@@ -1,6 +1,7 @@
 // O estado global em tempo real: o formato dele e o ponto de partida.
 
 import type { ConnectionQuality } from '@shared/connection-quality';
+import type { AccountMask } from '@shared/mask';
 import type {
   DirectConversation,
   Id,
@@ -53,6 +54,8 @@ export interface RealtimeState {
   me: User | null;
   /** É administrador geral: pode excluir contas. */
   superAdmin: boolean;
+  /** As máscaras de conta em vigor, por pessoa; só o administrador geral recebe. */
+  masks: Record<Id, AccountMask>;
   spaces: Space[];
   /** `null` = área de mensagens diretas. */
   activeSpaceId: Id | null;
@@ -134,6 +137,7 @@ export const initialState: RealtimeState = {
   connectionError: null,
   me: null,
   superAdmin: false,
+  masks: {},
   spaces: [],
   activeSpaceId: null,
   activeChannelBySpace: {},

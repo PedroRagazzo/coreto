@@ -56,6 +56,7 @@ import { loginKey, normalizeDisplayName } from '../../shared/src/names.js';
 import { ALL_PERMISSIONS, DEFAULT_EVERYONE_PERMISSIONS, hasPermission, Permission } from '../../shared/src/permissions.js';
 import { searchKey } from '../../shared/src/search.js';
 import { hashPin, newSessionToken, verifyPin } from './auth.js';
+import { Masks, visibleToMask, type MaskView } from './mask.js';
 import { computeChannelPermissions, computeSpacePermissions } from './permissions.js';
 
 const AVATAR_COLORS = ['#2bb39a', '#5b8def', '#b07de0', '#e5a54b', '#e06c75', '#4fb3c8', '#8cbf5a'];
@@ -68,6 +69,8 @@ export interface VoiceSession extends VoiceParticipant {
   streamPreview: string | null;
   /** Quando a miniatura chegou (ms), para limitar o ritmo. */
   streamPreviewAt: number;
+  /** Entrou com a máscara na conta: fica sozinha na sala, e ninguém a vê nem a ouve. */
+  hidden?: boolean;
 }
 
 export const toParticipant = ({
@@ -144,6 +147,8 @@ export class Store {
   /** userId → sessão de voz ativa */
   readonly voice = new Map<Id, VoiceSession>();
   readonly voiceObservers = new Set<VoiceObserver>();
+  /** Contas com máscara em vigor (ver mask.ts). */
+  readonly masks = new Masks();
 
   private readonly categories = new Map<Id, Category>();
   private readonly roles = new Map<Id, Role>();
@@ -166,7 +171,10 @@ export class Store {
       db.member.findMany({ include: { roles: { select: { roleId: true } } } }),
       db.directConversation.findMany(),
     ]);
-    for (const row of users) store.users.set(row.id, toUser(row));
+    for (const row of users) {
+      store.users.set(row.id, toUser(row));
+      if (row.maskedSince && row.maskedUntil) store.masks.set(row.id, { since: row.maskedSince, until: row.maskedUntil });
+    }
     for (const row of spaces) store.spaces.set(row.id, toSpace(row));
     for (const row of roles) store.roles.set(row.id, toRole(row));
     for (const row of categories) store.categories.set(row.id, toCategory(row));
@@ -182,6 +190,28 @@ export class Store {
   async userForSession(token: string): Promise<User | null> {
     const session = await this.db.session.findUnique({ where: { tokenHash: hashToken(token) } });
     return session ? (this.users.get(session.userId) ?? null) : null;
+  }
+
+  /**
+   * Liga a máscara da conta até `until`, ou a tira (`null`). Mudar o prazo de uma máscara em vigor mantém o começo dela:
+   * o que estava escondido continua escondido.
+   */
+  async setMask(userId: Id, until: Date | null): Promise<void> {
+    const since = until ? (this.masks.get(userId)?.since ?? new Date()) : null;
+    await this.db.user.update({ where: { id: userId }, data: { maskedSince: since, maskedUntil: until } });
+    if (since && until) this.masks.set(userId, { since, until });
+    else this.masks.delete(userId);
+  }
+
+  /** Com o que a conta está olhando: `null` sem máscara. */
+  maskViewOf(userId: Id): MaskView | null {
+    const mask = this.masks.get(userId);
+    return mask ? { viewerId: userId, since: mask.since } : null;
+  }
+
+  /** A conta como `viewerId` a vê: para quem está com a máscara, todo mundo (menos ela) está indisponível. */
+  userAsSeenBy(viewerId: Id, user: User): User {
+    return this.masks.get(viewerId) && user.id !== viewerId ? { ...user, status: 'offline' } : user;
   }
 
   /** Se já existe uma conta com esse nome (maiúsculas, acentos e espaços não importam). */
@@ -408,6 +438,7 @@ export class Store {
     ]);
     this.users.delete(userId);
     this.voice.delete(userId);
+    this.masks.delete(userId);
     for (const [id, space] of this.spaces) if (space.ownerId === userId) this.spaces.set(id, { ...space, ownerId: heirId });
     for (const [key, member] of this.members) if (member.userId === userId) this.members.delete(key);
     for (const [id, direct] of this.directs) if (direct.participantIds.includes(userId)) this.directs.delete(id);
@@ -485,14 +516,17 @@ export class Store {
     }
 
     const members = [...this.members.values()].filter((m) => m.spaceId === spaceId);
+    // Com a máscara, a pessoa só encontra a si mesma nas salas de voz; sem ela, ninguém encontra quem está com a máscara.
+    const masked = this.masks.get(userId) !== null;
+    const heard = [...this.voice.values()].filter((v) => (masked ? v.userId === userId : !v.hidden));
     return {
       space,
       categories: [...this.categories.values()].filter((c) => c.spaceId === spaceId).sort(byPosition),
       channels: channels.sort(byPosition),
       roles: [...this.roles.values()].filter((r) => r.spaceId === spaceId).sort(byPosition),
       members,
-      users: members.flatMap((m) => this.users.get(m.userId) ?? []),
-      voice: [...this.voice.values()].filter((v) => permissions[v.channelId] !== undefined).map(toParticipant),
+      users: members.flatMap((m) => this.users.get(m.userId) ?? []).map((user) => this.userAsSeenBy(userId, user)),
+      voice: heard.filter((v) => permissions[v.channelId] !== undefined).map(toParticipant),
       permissions,
       spacePermissions: this.spacePermissionsFor(userId, spaceId),
       canDelete: space.ownerId === userId || this.isSuperAdmin(userId),
@@ -533,6 +567,29 @@ export class Store {
       .sort((a, b) => b.lastMessageAt!.localeCompare(a.lastMessageAt!));
   }
 
+  /**
+   * A conversa como a pessoa a vê: com a máscara, a data é a da última mensagem visível (a hora de uma mensagem escondida
+   * não aparece), ou `null` se não há nenhuma.
+   */
+  async directAsSeenBy(userId: Id, conversation: DirectConversation): Promise<DirectConversation> {
+    const view = this.maskViewOf(userId);
+    if (!view || !conversation.lastMessageAt || Date.parse(conversation.lastMessageAt) < view.since.getTime()) return conversation;
+    const last = await this.db.message.findFirst({
+      where: { directId: conversation.id, ...visibleToMask(view) },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    return { ...conversation, lastMessageAt: last?.createdAt.toISOString() ?? null };
+  }
+
+  /** As conversas diretas de quem pede. Com a máscara, só as que têm algo que a pessoa pode ver, nessa ordem. */
+  async visibleDirectsFor(userId: Id): Promise<DirectConversation[]> {
+    const all = this.directsFor(userId);
+    if (!this.masks.get(userId)) return all;
+    const seen = await Promise.all(all.map((conversation) => this.directAsSeenBy(userId, conversation)));
+    return seen.filter((c) => c.lastMessageAt !== null).sort((a, b) => b.lastMessageAt!.localeCompare(a.lastMessageAt!));
+  }
+
   // ── Mensagens ──────────────────────────────────────────────────────────────
 
   private targetWhere(targetId: Id) {
@@ -546,10 +603,11 @@ export class Store {
   }
 
   /** Até `take` mensagens a partir do cursor, em ordem cronológica. Sem cursor, as mais recentes. */
-  private async page(targetId: Id, cursor: Cursor | null, direction: 'older' | 'newer', take: number) {
+  private async page(targetId: Id, cursor: Cursor | null, direction: 'older' | 'newer', take: number, view: MaskView | null) {
     const order = direction === 'older' ? 'desc' : 'asc';
     const rows = await this.db.message.findMany({
-      where: { ...this.targetWhere(targetId), ...(cursor && Store.beyond(cursor, direction)) },
+      // O filtro da máscara vai na própria consulta: assim uma página incompleta continua querendo dizer "chegou ao começo".
+      where: { ...this.targetWhere(targetId), ...(cursor && Store.beyond(cursor, direction)), AND: [visibleToMask(view)] },
       orderBy: [{ createdAt: order }, { id: order }],
       take,
       include: messageInclude,
@@ -573,24 +631,29 @@ export class Store {
    * Mensagens de um canal ou conversa em ordem cronológica: as mais recentes,
    * as anteriores a `before` ou as seguintes a `after`.
    */
-  async history(targetId: Id, { before, after }: { before?: Id; after?: Id } = {}, limit = 50): Promise<Message[]> {
+  async history(
+    targetId: Id,
+    { before, after }: { before?: Id; after?: Id } = {},
+    limit = 50,
+    view: MaskView | null = null,
+  ): Promise<Message[]> {
     if (after) {
       const cursor = await this.cursorOf(after);
-      return cursor ? this.page(targetId, cursor, 'newer', limit) : [];
+      return cursor ? this.page(targetId, cursor, 'newer', limit, view) : [];
     }
     const cursor = before ? await this.cursorOf(before) : null;
     if (before && !cursor) return [];
-    return this.page(targetId, cursor, 'older', limit);
+    return this.page(targetId, cursor, 'older', limit, view);
   }
 
   /** A mensagem com até `size` vizinhas, metade de cada lado, e se o histórico acaba antes ou depois. */
-  async context(message: Message, size = 50): Promise<Omit<MessageContext, 'channelId'>> {
+  async context(message: Message, size = 50, view: MaskView | null = null): Promise<Omit<MessageContext, 'channelId'>> {
     const cursor = { id: message.id, createdAt: new Date(message.createdAt) };
     const half = Math.floor(size / 2);
     // Uma a mais de cada lado só para saber se o histórico continua.
     const [older, newer] = await Promise.all([
-      this.page(message.channelId, cursor, 'older', half + 1),
-      this.page(message.channelId, cursor, 'newer', half + 1),
+      this.page(message.channelId, cursor, 'older', half + 1, view),
+      this.page(message.channelId, cursor, 'newer', half + 1, view),
     ]);
     return {
       messages: [...older.slice(-half), message, ...newer.slice(0, half)],
@@ -606,6 +669,7 @@ export class Store {
   async search(
     where: { channelIds?: Id[]; directId?: Id; words: string[]; authorId?: Id; has?: 'image' | 'file' | 'link'; before?: Id },
     limit = 25,
+    view: MaskView | null = null,
   ): Promise<{ messages: Message[]; total: number }> {
     const filter = {
       ...(where.directId ? { directId: where.directId } : { channelId: { in: where.channelIds ?? [] } }),
@@ -614,6 +678,7 @@ export class Store {
       ...(where.has === 'image' && { attachments: { some: { width: { not: null }, expiredAt: null } } }),
       ...(where.has === 'file' && { attachments: { some: { width: null, expiredAt: null } } }),
       AND: [
+        visibleToMask(view),
         // O Prisma passa `contains` direto para o LIKE: sem escape, "%" e "_" seriam curingas.
         ...where.words.map((word) => ({ searchText: { contains: word.replace(/[\\%_]/g, '\\$&') } })),
         ...(where.has === 'link'
@@ -744,9 +809,9 @@ export class Store {
   // ── Mensagens fixadas ──────────────────────────────────────────────────────
 
   /** As mensagens fixadas do canal ou da conversa, da fixação mais recente para a mais antiga. */
-  async pinnedMessages(targetId: Id, limit: number): Promise<Message[]> {
+  async pinnedMessages(targetId: Id, limit: number, view: MaskView | null = null): Promise<Message[]> {
     const rows = await this.db.message.findMany({
-      where: { ...this.targetWhere(targetId), pinnedAt: { not: null } },
+      where: { ...this.targetWhere(targetId), pinnedAt: { not: null }, AND: [visibleToMask(view)] },
       orderBy: [{ pinnedAt: 'desc' }, { id: 'desc' }],
       take: limit,
       include: messageInclude,
@@ -1001,7 +1066,13 @@ export class Store {
 
   // ── Voz ────────────────────────────────────────────────────────────────────
 
+  /** Quem está na sala, como os outros veem: quem entrou com a máscara não conta. */
   voiceIn(channelId: Id): VoiceSession[] {
+    return this.sessionsIn(channelId).filter((v) => !v.hidden);
+  }
+
+  /** Todas as sessões da sala, inclusive as com máscara (para encerrá-las quando o canal acaba). */
+  sessionsIn(channelId: Id): VoiceSession[] {
     return [...this.voice.values()].filter((v) => v.channelId === channelId);
   }
 }

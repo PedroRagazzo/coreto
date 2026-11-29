@@ -105,6 +105,14 @@ export function createNavigation({ dispatch, stateRef, socketRef }: ActionContex
       return res.ok ? null : res.error;
     },
 
+    async setMask(userId, until) {
+      const socket = socketRef.current;
+      if (!socket) return 'Sem conexão com o servidor.';
+      // A lista de máscaras chega pelo evento `account:masks`.
+      const res = await settle(socket.timeout(10_000).emitWithAck('account:mask', { userId, until }));
+      return res.ok ? null : res.error;
+    },
+
     async createChannel(req) {
       const socket = socketRef.current;
       const snapshot = stateRef.current.snapshot;

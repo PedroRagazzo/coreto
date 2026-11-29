@@ -16,6 +16,12 @@ export function directPayload(store: Store, conversation: DirectConversation): D
   };
 }
 
+/** O mesmo aviso, com as pessoas como `viewerId` as vê (ver `Store.userAsSeenBy`). */
+export function directPayloadSeenBy(store: Store, viewerId: Id, conversation: DirectConversation): DirectConversationPayload {
+  const payload = directPayload(store, conversation);
+  return { ...payload, users: payload.users.map((user) => store.userAsSeenBy(viewerId, user)) };
+}
+
 export function otherParticipant(conversation: DirectConversation, userId: Id): Id {
   const [a, b] = conversation.participantIds;
   return a === userId ? b : a;
@@ -37,7 +43,9 @@ export function registerDirect(socket: AppSocket, store: Store, limits: RateLimi
     }
     // A conversa só aparece para o outro lado quando a primeira mensagem chegar.
     try {
-      ack({ ok: true, data: directPayload(store, await store.directBetween(userId, target.id)) });
+      // Com a máscara, quem pede não descobre por aqui quem está online nem quando chegou uma mensagem escondida.
+      const conversation = await store.directAsSeenBy(userId, await store.directBetween(userId, target.id));
+      ack({ ok: true, data: directPayloadSeenBy(store, userId, conversation) });
     } catch (err) {
       ack(storageError('dm:open', err));
     }
