@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-04',
+    title: 'Foto de perfil',
+    items: [
+      {
+        title: 'Coloque a sua foto',
+        text: 'Em Configurações, Perfil, escolha uma imagem: ela aparece no lugar da sua letra, para todo mundo. Se não for quadrada, fica o meio dela. Dá para trocar ou remover quando quiser.',
+      },
+    ],
+  },
+  {
     id: '2026-11-29-2',
     title: 'Medidor de consumo',
     items: [

@@ -93,6 +93,7 @@ export type Action =
   | { type: 'reply:cancel' }
   | { type: 'typing'; channelId: Id; userId: Id; until: number }
   | { type: 'presence'; userId: Id; status: PresenceStatus }
+  | { type: 'user:avatar'; userId: Id; avatarId: Id | null }
   | { type: 'member:joined'; member: Member; user: User }
   | { type: 'member:updated'; member: Member }
   | { type: 'voice:update'; channelId: Id; participants: VoiceParticipant[] }
@@ -172,6 +173,8 @@ export interface RealtimeActions {
   toggleReaction(messageId: Id, emoji: string): Promise<string | null>;
   /** Envia uma imagem ou um arquivo para anexar depois em `sendMessage`. */
   uploadFile(file: File, onProgress: (fraction: number) => void): UploadHandle;
+  /** Troca a sua foto de perfil, ou a tira com `null`. Devolve o que deu errado, ou `null`. */
+  setAvatar(file: File | null): Promise<string | null>;
   /** Busca a página anterior à mensagem mais antiga carregada. */
   loadOlder(targetId: Id): void;
   /** Edita uma mensagem sua. Resolve com erro ou `null`. */

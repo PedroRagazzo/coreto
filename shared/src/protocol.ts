@@ -403,6 +403,8 @@ export interface ServerToClientEvents {
   /** O número de menções não vistas do usuário num canal mudou (0 = todas vistas). */
   'mentions:update': (payload: MentionCount) => void;
   'presence:update': (payload: { userId: Id; status: PresenceStatus }) => void;
+  /** Alguém trocou ou tirou a foto de perfil (`avatarId` nulo = sem foto). */
+  'user:updated': (payload: { userId: Id; avatarId: Id | null }) => void;
   'member:joined': (payload: { member: Member; user: User }) => void;
   /** A etiqueta de um membro mudou. */
   'member:updated': (payload: { member: Member }) => void;
@@ -415,6 +417,9 @@ export interface ServerToClientEvents {
   /** O estado do bot de música na sala em que você está; `null` quando ele saiu da chamada. */
   'music:state': (state: MusicState | null) => void;
 }
+
+/** Resposta de `POST /avatar` (nova foto de perfil, corpo = a imagem) e de `DELETE /avatar` (tirar). */
+export type AvatarResponse = { ok: true; avatarId: Id | null } | { ok: false; error: string };
 
 export interface SocketData {
   userId: Id;

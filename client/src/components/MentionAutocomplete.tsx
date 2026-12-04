@@ -138,7 +138,7 @@ export function useMentionAutocomplete(
             onMouseEnter={() => setHighlighted(i)}
             className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${i === active ? 'bg-hover text-fg' : 'text-muted'}`}
           >
-            <Avatar name={candidate.name} color={user?.avatarColor ?? '#555'} size="xs" />
+            <Avatar name={candidate.name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="xs" />
             <span className="truncate">{candidate.name}</span>
           </li>
         );

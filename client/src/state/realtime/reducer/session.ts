@@ -245,6 +245,18 @@ export function presence(state: RealtimeState, action: ActionOf<'presence'>): Re
   };
 }
 
+/** Alguém trocou ou tirou a foto de perfil. */
+export function userAvatar(state: RealtimeState, action: ActionOf<'user:avatar'>): RealtimeState {
+  const user = state.users[action.userId];
+  if (!user) return state;
+  const updated = { ...user, avatarId: action.avatarId };
+  return {
+    ...state,
+    users: { ...state.users, [action.userId]: updated },
+    me: state.me?.id === action.userId ? updated : state.me,
+  };
+}
+
 export function memberJoined(state: RealtimeState, action: ActionOf<'member:joined'>): RealtimeState {
   const users = { ...state.users, [action.user.id]: action.user };
   const snapshot = state.snapshot;

@@ -233,6 +233,7 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
     dispatch({ type: 'mentions:update', mention });
   });
   socket.on('presence:update', ({ userId, status }) => dispatch({ type: 'presence', userId, status }));
+  socket.on('user:updated', ({ userId, avatarId }) => dispatch({ type: 'user:avatar', userId, avatarId }));
   socket.on('member:joined', ({ member, user }) => dispatch({ type: 'member:joined', member, user }));
   socket.on('member:updated', ({ member }) => dispatch({ type: 'member:updated', member }));
   socket.on('voice:update', ({ channelId, participants }) => dispatch({ type: 'voice:update', channelId, participants }));

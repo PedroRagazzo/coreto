@@ -1,17 +1,19 @@
-import { ArrowLeft, Bell, Keyboard, Monitor, Palette, Settings2, Sparkles, Stethoscope, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Bell, Keyboard, Monitor, Palette, Settings2, Sparkles, Stethoscope, UserRound, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppearanceSettings } from './AppearanceSettings';
 import { DesktopSettings } from './DesktopSettings';
 import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { NewsSettings } from './NewsSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { ProfileSettings } from './ProfileSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 import { SoundSettings } from './SoundSettings';
 import { VoiceVideoSettings } from './VoiceVideoSettings';
 
-export type SettingsSection = 'voice' | 'sounds' | 'notifications' | 'keybinds' | 'appearance' | 'diagnostics' | 'desktop' | 'news';
+export type SettingsSection = 'profile' | 'voice' | 'sounds' | 'notifications' | 'keybinds' | 'appearance' | 'diagnostics' | 'desktop' | 'news';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode; group: string }[] = [
+  { id: 'profile', label: 'Perfil', icon: <UserRound size={16} />, group: 'Sua conta' },
   { id: 'voice', label: 'Voz e vídeo', icon: <Settings2 size={16} />, group: 'Configurações do app' },
   { id: 'sounds', label: 'Sons', icon: <Volume2 size={16} />, group: 'Configurações do app' },
   { id: 'notifications', label: 'Notificações', icon: <Bell size={16} />, group: 'Configurações do app' },
@@ -100,6 +102,7 @@ export function SettingsModal({ initial, onClose }: { initial?: SettingsSection;
               <ArrowLeft size={16} aria-hidden /> Voltar
             </button>
             <h2 className="mb-6 pr-12 text-xl font-bold md:pr-0">{current.label}</h2>
+            {current.id === 'profile' && <ProfileSettings />}
             {current.id === 'voice' && <VoiceVideoSettings />}
             {current.id === 'sounds' && <SoundSettings />}
             {current.id === 'notifications' && <NotificationSettings />}

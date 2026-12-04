@@ -17,7 +17,7 @@ export function AppearanceSettings() {
     <>
       <SettingsGroup title="Prévia">
         <div className="rounded-lg border border-line bg-panel py-3">
-          <PreviewMessage name={name} color={state.me?.avatarColor ?? '#2bb39a'} compact={compact} time="14:05">
+          <PreviewMessage name={name} color={state.me?.avatarColor ?? '#2bb39a'} image={state.me?.avatarId} compact={compact} time="14:05">
             Olha que legal: dá para mudar o <strong>tamanho do texto</strong> e deixar as mensagens mais compactas.
           </PreviewMessage>
           <PreviewMessage name="Coreto" color="#2bb39a" compact={compact} time="14:06">
@@ -67,12 +67,14 @@ export function AppearanceSettings() {
 function PreviewMessage({
   name,
   color,
+  image,
   compact,
   time,
   children,
 }: {
   name: string;
   color: string;
+  image?: string | null;
   compact: boolean;
   time: string;
   children: ReactNode;
@@ -91,7 +93,7 @@ function PreviewMessage({
   }
   return (
     <div className="mt-2 flex gap-4 px-4 py-0.5 first:mt-0">
-      <Avatar name={name} color={color} />
+      <Avatar name={name} color={color} image={image} />
       <div className="min-w-0">
         <p className="flex items-baseline gap-2">
           <span className="font-medium">{name}</span>

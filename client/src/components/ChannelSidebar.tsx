@@ -244,7 +244,7 @@ function VoiceChannelItem({ channel, onEdit }: ChannelItemProps) {
             const quality = isMine ? state.quality[p.userId] : undefined;
             const row = (
               <>
-                <Avatar name={name} color={user?.avatarColor ?? '#555'} size="xs" speaking={speaking} />
+                <Avatar name={name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="xs" speaking={speaking} />
                 <span className={`min-w-0 flex-1 text-left ${speaking ? 'text-fg' : ''}`}>
                   <span className="block truncate">
                     {name}

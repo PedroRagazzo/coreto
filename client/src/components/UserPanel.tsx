@@ -39,7 +39,7 @@ export function UserPanel() {
         onClick={() => setOpen((v) => !v)}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-hover"
       >
-        <Avatar name={me.displayName} color={me.avatarColor} status={me.status} size="sm" ringClass="border-rail" />
+        <Avatar name={me.displayName} color={me.avatarColor} image={me.avatarId} status={me.status} size="sm" ringClass="border-rail" />
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold">{me.displayName}</span>
           <span className="block truncate text-xs text-muted">{STATUS_LABEL[me.status]}</span>

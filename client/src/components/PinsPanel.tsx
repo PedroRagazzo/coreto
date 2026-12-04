@@ -83,7 +83,7 @@ function PinItem({ message, canPin }: { message: Message; canPin: boolean }) {
         className="w-full rounded-md p-2.5 text-left hover:bg-hover/60 focus-visible:outline-2 focus-visible:outline-accent"
       >
         <div className="flex gap-2">
-          <Avatar name={name} color={user?.avatarColor ?? '#555'} size="sm" />
+          <Avatar name={name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="sm" />
           <div className="min-w-0 flex-1">
             <p className="flex items-baseline gap-2">
               <span className="truncate text-sm font-medium">{name}</span>

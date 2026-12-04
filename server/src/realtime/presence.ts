@@ -75,9 +75,20 @@ function setStatus(io: IO, store: Store, userId: Id, status: PresenceStatus): vo
   const user = store.users.get(userId);
   if (!user || user.status === status) return;
   user.status = status;
-  const audience = [
+  const audience = audienceOf(store, userId);
+  if (audience.length) io.to(audience).emit('presence:update', { userId, status });
+}
+
+/** As salas de quem precisa saber de uma mudança nesta conta: quem divide um espaço e quem conversa com ela. */
+function audienceOf(store: Store, userId: Id): string[] {
+  return [
     ...store.spacesForUser(userId).map((space) => rooms.space(space.id)),
     ...store.directsFor(userId).map((c) => rooms.user(otherParticipant(c, userId))),
   ];
-  if (audience.length) io.to(audience).emit('presence:update', { userId, status });
+}
+
+/** A foto de perfil mudou: avisa também as outras abas da própria pessoa. */
+export function announceAvatar(io: IO, store: Store, userId: Id): void {
+  const avatarId = store.users.get(userId)?.avatarId ?? null;
+  io.to([...audienceOf(store, userId), rooms.user(userId)]).emit('user:updated', { userId, avatarId });
 }

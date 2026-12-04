@@ -95,6 +95,8 @@ export function createRateLimits() {
     /** Editar e apagar espaços e canais, e criar canais. */
     manage: limiter([30, MINUTE]),
     createSpace: limiter([5, 10 * MINUTE]),
+    /** Trocar ou tirar a foto de perfil: cada troca grava no banco e avisa todo mundo. */
+    avatar: limiter([10, 10 * MINUTE]),
     openDirect: limiter([30, MINUTE]),
     voiceJoin: limiter([10, 30 * SECOND]),
     /** Mutar, câmera, começar a transmitir e assistir: cada um avisa a sala inteira. */

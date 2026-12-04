@@ -3,6 +3,7 @@
 import { firstLink } from '@shared/links';
 import type { Id } from '@shared/models';
 import { HISTORY_PAGE_SIZE } from '@shared/protocol';
+import { saveAvatar } from '../../../lib/avatar';
 import { uploadFile } from '../../../lib/uploads';
 import { ask, settle, type ActionContext } from '../context';
 import type { RealtimeActions } from '../types';
@@ -135,6 +136,10 @@ export function createMessageActions(ctx: ActionContext, loadHistory: (channelId
 
     uploadFile(file, onProgress) {
       return uploadFile(identityRef.current.token, file, onProgress);
+    },
+
+    setAvatar(file) {
+      return saveAvatar(identityRef.current.token, file);
     },
 
     notifyTyping(channelId) {

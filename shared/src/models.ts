@@ -8,6 +8,8 @@ export interface User {
   id: Id;
   displayName: string;
   avatarColor: string;
+  /** A foto de perfil (muda a cada troca): `GET /avatars/<id>`. Nulo = a letra com a cor. */
+  avatarId: Id | null;
   status: PresenceStatus;
   isBot: boolean;
 }

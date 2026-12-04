@@ -67,6 +67,8 @@ function apply(state: RealtimeState, action: Action): RealtimeState {
       return session.channelSelect(state, action);
     case 'presence':
       return session.presence(state, action);
+    case 'user:avatar':
+      return session.userAvatar(state, action);
     case 'member:joined':
       return session.memberJoined(state, action);
     case 'member:updated':

@@ -1,4 +1,6 @@
-import type { PresenceStatus } from '@shared/models';
+import type { Id, PresenceStatus } from '@shared/models';
+import { useState } from 'react';
+import { avatarUrl } from '../lib/avatar';
 import { initials } from '../lib/format';
 
 export const STATUS_LABEL: Record<PresenceStatus, string> = {
@@ -25,6 +27,8 @@ const SIZES = {
 interface AvatarProps {
   name: string;
   color: string;
+  /** A foto de perfil (`User.avatarId`); sem ela, a letra. */
+  image?: Id | null;
   status?: PresenceStatus;
   size?: keyof typeof SIZES;
   /** Cor da borda do indicador de status: deve casar com o fundo onde o avatar aparece. */
@@ -33,7 +37,10 @@ interface AvatarProps {
   speaking?: boolean;
 }
 
-export function Avatar({ name, color, status, size = 'md', ringClass = 'border-sidebar', speaking = false }: AvatarProps) {
+export function Avatar({ name, color, image, status, size = 'md', ringClass = 'border-sidebar', speaking = false }: AvatarProps) {
+  // Uma foto que não carrega (trocada enquanto a tela estava aberta em outro espaço) volta a ser a letra.
+  const [broken, setBroken] = useState<Id | null>(null);
+  const photo = image && image !== broken ? image : null;
   return (
     <span className="relative inline-flex shrink-0">
       {/* O anel de quem fala não tem transição de propósito: ela repintava a tela a cada fala e pesava no computador. */}
@@ -44,7 +51,11 @@ export function Avatar({ name, color, status, size = 'md', ringClass = 'border-s
         }`}
         style={{ backgroundColor: color }}
       >
-        {initials(name)}
+        {photo ? (
+          <img src={avatarUrl(photo)} alt="" draggable={false} className="h-full w-full rounded-full object-cover" onError={() => setBroken(photo)} />
+        ) : (
+          initials(name)
+        )}
       </span>
       {status && (
         <span

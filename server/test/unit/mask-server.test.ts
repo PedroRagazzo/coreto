@@ -43,6 +43,7 @@ function fakeDb() {
       findMany: async () => users,
       update: async ({ where, data }: { where: { id: string }; data: Partial<UserRow> }) => Object.assign(users.find((u) => u.id === where.id)!, data),
     },
+    avatar: all([]),
     space: all([{ id: 's', name: 'Turma', ownerId: 'admin', iconUrl: null }]),
     role: all([{ id: 's', spaceId: 's', name: '@everyone', color: null, position: 0, permissions: BigInt(DEFAULT_EVERYONE_PERMISSIONS), hoist: false }]),
     category: all([]),

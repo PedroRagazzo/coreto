@@ -50,7 +50,7 @@ export function MemberTagsTab() {
         {rows.map(({ member, user, name }) => (
           <li key={user.id} className="border-b border-white/5 last:border-0">
             <div className="flex items-center gap-3 py-2">
-              <Avatar name={name} color={user.avatarColor} size="sm" />
+              <Avatar name={name} color={user.avatarColor} image={user.avatarId} size="sm" />
               <span className="min-w-0 truncate font-medium">{name}</span>
               <CurrentTag user={user} />
               <button

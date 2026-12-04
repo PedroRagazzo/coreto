@@ -25,6 +25,8 @@ export const toUser = (row: Db.User): User => ({
   id: row.id,
   displayName: row.displayName,
   avatarColor: row.avatarColor,
+  // A foto fica em outra tabela: quem carrega as contas preenche (ver store.ts).
+  avatarId: null,
   // Presença não é persistida: todo mundo começa indisponível, menos robôs.
   status: row.isBot ? 'online' : 'offline',
   isBot: row.isBot,

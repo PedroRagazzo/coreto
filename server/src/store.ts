@@ -162,8 +162,9 @@ export class Store {
   /** Carrega a estrutura inteira do banco para a memória. */
   static async load(db: Db): Promise<Store> {
     const store = new Store(db);
-    const [users, spaces, roles, categories, channels, members, directs] = await Promise.all([
+    const [users, avatars, spaces, roles, categories, channels, members, directs] = await Promise.all([
       db.user.findMany(),
+      db.avatar.findMany({ select: { id: true, userId: true } }),
       db.space.findMany(),
       db.role.findMany(),
       db.category.findMany(),
@@ -174,6 +175,10 @@ export class Store {
     for (const row of users) {
       store.users.set(row.id, toUser(row));
       if (row.maskedSince && row.maskedUntil) store.masks.set(row.id, { since: row.maskedSince, until: row.maskedUntil });
+    }
+    for (const { id, userId } of avatars) {
+      const user = store.users.get(userId);
+      if (user) user.avatarId = id;
     }
     for (const row of spaces) store.spaces.set(row.id, toSpace(row));
     for (const row of roles) store.roles.set(row.id, toRole(row));
@@ -269,6 +274,28 @@ export class Store {
       if ((err as { code?: string }).code === 'P2002') return this.login(name, pin);
       throw err;
     }
+  }
+
+  // ── Foto de perfil ─────────────────────────────────────────────────────────
+
+  /** Guarda a foto nova no lugar da anterior e devolve o id dela, que muda a cada troca. */
+  async setAvatar(userId: Id, contentType: string, data: Buffer): Promise<Id> {
+    const id = randomUUID();
+    const fields = { id, contentType, data: new Uint8Array(data) };
+    await this.db.avatar.upsert({ where: { userId }, create: { userId, ...fields }, update: fields });
+    const user = this.users.get(userId);
+    if (user) user.avatarId = id;
+    return id;
+  }
+
+  async removeAvatar(userId: Id): Promise<void> {
+    await this.db.avatar.deleteMany({ where: { userId } });
+    const user = this.users.get(userId);
+    if (user) user.avatarId = null;
+  }
+
+  findAvatar(id: Id): Promise<{ contentType: string; data: Uint8Array } | null> {
+    return this.db.avatar.findUnique({ where: { id } });
   }
 
   // ── Membros ────────────────────────────────────────────────────────────────

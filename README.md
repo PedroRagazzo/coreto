@@ -414,6 +414,16 @@ Depois disso o navegador guarda um token de sessão que **não expira**, e a pes
 - Se o servidor não reconhecer mais a sessão guardada (por exemplo, depois de apagar o banco), a tela de login volta sozinha.
 - Contas da versão anterior, de antes do PIN, continuam logadas no navegador onde foram criadas.
 
+## Foto de perfil
+
+Em Configurações, Perfil, cada pessoa escolhe a própria foto (ou volta para a letra). O site recorta o quadrado do meio,
+reduz para 256 px e envia só isso; o servidor aceita PNG, JPEG ou WebP de até 512 px e 256 KB (`shared/src/avatar.ts`).
+A foto fica no banco (tabela `Avatar`), então entra no backup diário, e é apagada junto com a conta.
+
+- `POST /avatar` (corpo = a imagem) e `DELETE /avatar`, com `Authorization: Bearer <token>`; `GET /avatars/<id>` serve.
+  O id muda a cada troca, então o navegador pode guardar a imagem para sempre.
+- Evento `user:updated` para quem divide um espaço ou uma conversa com a pessoa.
+
 ## Criar, editar e excluir
 
 - **Espaço:** o botão **+** no fim da barra de espaços. Qualquer pessoa pode criar; quem cria vira dono (todas as

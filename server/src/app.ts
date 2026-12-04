@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import { isValidPin, loginKey, normalizeDisplayName } from '../../shared/src/names.js';
 import { INVALID_SESSION, type LoginRequest, type LoginResponse } from '../../shared/src/protocol.js';
 import { LoginThrottle } from './auth.js';
+import { handleAvatar, serveAvatar } from './avatars.js';
 import { diskUsage } from './disk.js';
 import { LatestInstaller } from './download.js';
 import type { MusicBot, MusicFactory } from './music/index.js';
@@ -17,7 +18,7 @@ import { registerManagement } from './realtime/manage.js';
 import { applyMaskChange, installMaskFilter } from './realtime/mask.js';
 import { joinPublicSpaces } from './realtime/membership.js';
 import { registerEmbeds } from './realtime/embeds.js';
-import { registerPresence } from './realtime/presence.js';
+import { announceAvatar, registerPresence } from './realtime/presence.js';
 import type { Id } from '../../shared/src/models.js';
 import { clientAddress, createRateLimits, isLoopbackAddress, MAX_SOCKETS_PER_USER, type RateLimits } from './rate-limit.js';
 import type { IO } from './realtime/types.js';
@@ -118,6 +119,20 @@ export async function startServer(
             'cross-origin-resource-policy': 'same-site',
           })
           .end(image.body);
+      });
+    }
+    if (path === '/avatar') {
+      if (preflight(req, res, clientOrigins, 'POST, DELETE', 'authorization, content-type')) return;
+      return void handleAvatar(req, res, store, limits, (userId) => announceAvatar(io, store, userId)).catch((err: unknown) => {
+        console.error('[avatar]', err);
+        if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'Não foi possível guardar a foto.' });
+      });
+    }
+    const avatar = /^\/avatars\/([^/]+)$/.exec(path);
+    if (avatar && (req.method === 'GET' || req.method === 'HEAD')) {
+      return void serveAvatar(avatar[1], res, store, req.method === 'HEAD').catch((err: unknown) => {
+        console.error('[avatar]', err);
+        if (!res.headersSent) res.writeHead(500).end();
       });
     }
     if (path === '/sounds') {

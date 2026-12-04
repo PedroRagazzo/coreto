@@ -208,7 +208,7 @@ export function MessageList({ conversationId, welcome, messages }: MessageListPr
                           {formatShortTime(message.createdAt)}
                         </time>
                       ) : index === 0 ? (
-                        <Avatar name={name} color={author?.avatarColor ?? '#555'} />
+                        <Avatar name={name} color={author?.avatarColor ?? '#555'} image={author?.avatarId} />
                       ) : (
                         <time
                           dateTime={message.createdAt}

@@ -53,7 +53,7 @@ export function ParticipantTile({ participant, isMe }: { participant: VoiceParti
           className={`h-full w-full object-cover ${isMe ? '-scale-x-100' : ''}`}
         />
       ) : (
-        <Avatar name={name} color={user?.avatarColor ?? '#555'} size="lg" speaking={speaking} />
+        <Avatar name={name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="lg" speaking={speaking} />
       )}
       <span className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded bg-black/60 px-2 py-0.5 text-sm text-white">
         {participant.deafened ? (

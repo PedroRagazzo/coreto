@@ -88,7 +88,7 @@ function MemberGroup({ title, entries, onMessage, dimmed = false }: MemberGroupP
                   dimmed ? 'opacity-45' : ''
                 }`}
               >
-                <Avatar name={name} color={user.avatarColor} status={user.status} size="sm" />
+                <Avatar name={name} color={user.avatarColor} image={user.avatarId} status={user.status} size="sm" />
                 <span
                   className="truncate text-[15px] font-medium text-muted"
                   style={{ color: roleColorOf(state.snapshot, user.id) ?? undefined }}

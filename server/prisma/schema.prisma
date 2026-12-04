@@ -33,6 +33,7 @@ model User {
   /// Máscara da conta (server/src/mask.ts): desde quando e até quando ela vê o Coreto parado. Nulos = sem máscara.
   maskedSince   DateTime?
   maskedUntil   DateTime?
+  avatar        Avatar?
   sessions      Session[]
   ownedSpaces   Space[]              @relation("SpaceOwner")
   memberships   Member[]
@@ -44,6 +45,16 @@ model User {
   reactions     Reaction[]
   pollVotes     PollVote[]
   readStates    ReadState[]
+}
+
+/// Foto de perfil, pequena (shared/src/avatar.ts): fica no banco para entrar no backup diário.
+model Avatar {
+  /// Sorteado a cada troca: vai no endereço da imagem, que o navegador pode guardar para sempre.
+  id          String @id
+  userId      String @unique
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentType String
+  data        Bytes
 }
 
 /// Sessão de login sem expiração: o navegador fica sempre logado. O banco guarda só o hash SHA-256 do token.

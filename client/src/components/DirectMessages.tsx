@@ -66,7 +66,7 @@ export function DirectMessagesSidebar() {
                       active ? 'bg-hover text-fg' : 'text-muted hover:bg-hover/60 hover:text-fg'
                     }`}
                   >
-                    <Avatar name={partner.displayName} color={partner.avatarColor} status={partner.status} size="sm" />
+                    <Avatar name={partner.displayName} color={partner.avatarColor} image={partner.avatarId} status={partner.status} size="sm" />
                     <span className={`flex-1 truncate text-[15px] ${unread ? 'font-semibold text-fg' : ''}`}>
                       {partner.displayName}
                     </span>
@@ -148,7 +148,7 @@ export function DirectMessagesPanel() {
             welcome={
               <>
                 <div className="mb-3">
-                  <Avatar name={partner.displayName} color={partner.avatarColor} size="lg" />
+                  <Avatar name={partner.displayName} color={partner.avatarColor} image={partner.avatarId} size="lg" />
                 </div>
                 <h3 className="text-2xl font-bold">{partner.displayName}</h3>
                 <p className="text-muted">Este é o começo da sua conversa direta com {partner.displayName}.</p>
