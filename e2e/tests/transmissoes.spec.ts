@@ -1,3 +1,5 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { connect } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { joinCall, openPerson, startScreen } from '../support/app';
 
@@ -328,5 +330,66 @@ test.describe('trocar a janela pelo servidor de mídia', () => {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBe(960);
     await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
     await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+});
+
+test.describe('o servidor de mídia cai e volta', () => {
+  // Precisa do livekit-server (E2E_LIVEKIT_BIN = o caminho do executável) e do site apontando para ele
+  // (E2E_LIVEKIT_URL = ws://localhost:7880). O teste liga, derruba e religa o servidor sozinho.
+  test.skip(!process.env.E2E_LIVEKIT_URL || !process.env.E2E_LIVEKIT_BIN, 'sem E2E_LIVEKIT_URL e E2E_LIVEKIT_BIN');
+  test.setTimeout(240_000);
+
+  const portOpen = (port: number) =>
+    new Promise<boolean>((resolve) => {
+      const socket = connect(port, '127.0.0.1');
+      socket.once('connect', () => (socket.destroy(), resolve(true)));
+      socket.once('error', () => resolve(false));
+    });
+
+  test('a transmissão passa para a malha e volta sozinha ao servidor de mídia, com token novo', async ({ browser }) => {
+    const port = Number(new URL(process.env.E2E_LIVEKIT_URL ?? 'ws://localhost:7880').port || 7880);
+    const livekit: { proc: ChildProcess | null } = { proc: null };
+    const start = async () => {
+      livekit.proc = spawn(process.env.E2E_LIVEKIT_BIN ?? '', ['--dev', '--node-ip', '127.0.0.1'], { stdio: 'ignore' });
+      await expect.poll(() => portOpen(port), { timeout: 20_000 }).toBe(true);
+    };
+    const stop = async () => {
+      livekit.proc?.kill();
+      livekit.proc = null;
+      await expect.poll(() => portOpen(port), { timeout: 20_000 }).toBe(false);
+    };
+    await start();
+    try {
+      const ana = await openPerson(browser, 'Ana');
+      const bruno = await openPerson(browser, 'Bruno', { screen: { width: 1280, height: 720 } });
+      await joinCall(ana.page);
+      await joinCall(bruno.page);
+      await startScreen(bruno.page);
+      await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+      const region = ana.page.getByRole('region', { name: `Tela de ${bruno.name}` });
+      const video = region.locator('video');
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBeGreaterThan(0);
+      await region.getByRole('button', { name: 'Estatísticas da transmissão' }).click();
+      const stats = ana.page.getByRole('status', { name: 'Estatísticas da transmissão' });
+      await expect(stats).toContainText('servidor de mídia', { timeout: 15_000 });
+
+      // O servidor de mídia cai de vez: a tela segue pela malha, sem ninguém ficar sem imagem.
+      await stop();
+      await expect(stats).toContainText('direto (P2P)', { timeout: 90_000 });
+      await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
+
+      // Fica fora tempo demais para a reconexão do próprio LiveKit dar conta (ela desiste em ~30 s): a sessão acaba de vez.
+      await ana.page.waitForTimeout(60_000);
+
+      // Ele volta: as duas pontas entram de novo (token novo) e a tela volta a passar por ele.
+      await start();
+      await expect(stats).toContainText('servidor de mídia', { timeout: 120_000 });
+      await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
+      const before = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(before);
+      await Promise.all([ana, bruno].map((p) => p.context.close()));
+    } finally {
+      livekit.proc?.kill();
+    }
   });
 });

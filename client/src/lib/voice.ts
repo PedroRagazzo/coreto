@@ -12,6 +12,7 @@
 import { assess, type ConnectionQuality, ownLevel, type QualitySample } from '@shared/connection-quality';
 import { IceRecovery } from '@shared/ice-recovery';
 import type { Id } from '@shared/models';
+import { RetryLoop } from '@shared/retry-loop';
 import { withStereoOpus, withVoiceOpus } from '@shared/opus-sdp';
 import { codecOrderFor, encoderKindOf } from '@shared/h264';
 import { startBitrateKbps, withVideoStartBitrate } from '@shared/video-sdp';
@@ -665,6 +666,11 @@ export class VoiceManager {
   private sfuAvailable = false;
   private sfuSession: SfuSession | null = null;
   private sfuConnecting: Promise<SfuSession | null> | null = null;
+  /** Depois que o servidor de mídia cai de vez, tenta voltar a ele (um reinício leva segundos), com um token novo a cada vez. */
+  private readonly sfuRecovery = new RetryLoop(
+    () => this.recoverSfu(),
+    () => this.sfuAvailable && !this.sfuSession && (this.screen !== null || this.watchedScreens.length > 0),
+  );
   /** De quem você assiste a tela agora (segundo o servidor). */
   private watchedScreens: Id[] = [];
   private camera: MediaStream | null = null;
@@ -1052,6 +1058,7 @@ export class VoiceManager {
       if (!stillMine()) return;
       console.warn('[voz] servidor de mídia indisponível; a tela vai pela malha P2P', err);
       screen.transport = 'p2p';
+      this.sfuRecovery.start();
     }
     this.applyScreenViewers();
   }
@@ -1085,6 +1092,7 @@ export class VoiceManager {
           return null;
         }
         this.sfuSession = session;
+        this.sfuRecovery.reset();
         session.watch(this.watchedScreens);
         return session;
       } catch (err) {
@@ -1106,6 +1114,22 @@ export class VoiceManager {
       this.screen.sfuInterrupted = false;
       this.applyScreenViewers();
     }
+    // A sessão acabou: o que ela mostrava já saiu (`dropAll`), e o aviso de "interrompido" não vale para a próxima.
+    if (this.sfuInterruptedForViewing) {
+      this.sfuInterruptedForViewing = false;
+      for (const userId of new Set([...this.remoteScreens.sfu.keys(), ...this.remoteScreens.p2p.keys()])) this.showBestScreen(userId);
+    }
+    this.sfuRecovery.reset();
+    this.sfuRecovery.start();
+  }
+
+  /** Uma tentativa de voltar ao servidor de mídia: entra de novo (token novo) e, se há tela sua na malha, a republica. */
+  private async recoverSfu(): Promise<boolean> {
+    const session = await this.connectSfu();
+    if (!session) return false;
+    const screen = this.screen;
+    if (screen && screen.transport === 'p2p') await this.publishViaSfu(screen);
+    return true;
   }
 
   /**
@@ -1154,6 +1178,7 @@ export class VoiceManager {
     const session = this.sfuSession;
     this.sfuSession = null;
     this.sfuConnecting = null;
+    this.sfuRecovery.reset();
     session?.close();
   }
 

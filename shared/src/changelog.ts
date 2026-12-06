@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06-5',
+    title: 'A transmissão de tela se recupera sozinha',
+    items: [
+      {
+        title: 'Se o servidor das transmissões cair, a tela não morre',
+        text: 'Quando o servidor que reparte as transmissões reinicia ou fica fora do ar, a imagem segue direto entre vocês e, assim que ele volta, a transmissão volta a passar por ele sozinha, sem precisar parar e começar de novo. Antes, nesse caso, a tela de quem transmitia congelava de vez.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06-4',
     title: 'A chamada não corta numa queda rápida da internet',
     items: [

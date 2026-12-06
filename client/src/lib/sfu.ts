@@ -109,7 +109,9 @@ export class SfuSession {
 
   /** Entra na sala; falha (para a chamada cair de volta no P2P) se o servidor de mídia não responder. */
   static async connect(access: SfuAccess, events: SfuEvents): Promise<SfuSession> {
-    const room = new Room({ adaptiveStream: false, dynacast: false });
+    // `stopLocalTrackOnUnpublish: false`: a captura da tela é de quem chamou, que a para por conta própria. Sem isso, quando o
+    // LiveKit desiste da conexão sozinho ele PÁRA a captura, e a tela morre junto (nem a malha P2P teria o que mandar).
+    const room = new Room({ adaptiveStream: false, dynacast: false, stopLocalTrackOnUnpublish: false });
     const session = new SfuSession(room, events);
     try {
       await room.connect(access.url, access.token, {

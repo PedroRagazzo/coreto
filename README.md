@@ -284,7 +284,9 @@ npm run e2e
   client, rode `npm run build` antes (o `npm run e2e` já faz isso).
 - Para conferir também a transmissão pelo servidor de mídia (LiveKit), suba um `livekit-server --dev --node-ip 127.0.0.1`
   local e rode com `E2E_LIVEKIT_URL=ws://localhost:7880`: os testes de transmissão passam a usá-lo e um teste a mais
-  (trocar a janela com a transmissão no ar) roda. Sem a variável, e no CI, a tela vai pela malha P2P.
+  (trocar a janela com a transmissão no ar) roda. Sem a variável, e no CI, a tela vai pela malha P2P. Com também
+  `E2E_LIVEKIT_BIN=<caminho do livekit-server>`, roda o teste que derruba e religa o servidor de mídia sozinho (~1 min; não
+  deixe outro livekit-server na porta 7880).
 - Não há microfone, tela nem internet de verdade: o microfone é o falso do Chromium (um tom), a tela transmitida é um
   canvas desenhado (`e2e/support/app.ts`), e a pré-visualização de links responde "nada" (`e2e/start-server.ts`). O
   bot de música está ligado, mas com um tom de 4 s no lugar do YouTube (`server/test/support/fake-music-source.ts`; ele
@@ -883,6 +885,14 @@ religa a sessão ao novo socket, entrega os sinais guardados e a lista da sala s
 entra de novo (`voice:join`). Saídas de propósito (`client namespace disconnect`) e o `pagehide` de quem fecha a aba
 (`voice:leave`) continuam tirando a pessoa da sala na hora. A transmissão de tela, por ir pelo LiveKit, não depende do
 socket e segue no ar.
+
+**Servidor de mídia que cai de vez.** Se o LiveKit reinicia (ou a conexão com ele acaba e a reconexão do próprio cliente
+desiste, em ~30 s), `VoiceManager.sfuClosed` põe a tela na malha P2P e `shared/src/retry-loop.ts` (`RetryLoop`) tenta
+voltar com esperas de 2, 5, 10, 20, 40 e 60 s, só enquanto há tela sua no ar ou alguém assistindo: cada tentativa pede
+um `sfu:token` novo, reentra na sala, reassina as telas assistidas e republica a sua (`recoverSfu`). Depois das tentativas
+desiste; começar a transmitir ou a assistir de novo ainda tenta entrar uma vez. A sala do LiveKit é criada com
+`stopLocalTrackOnUnpublish: false`: sem isso, quando o LiveKit desiste da conexão ele PÁRA as faixas locais, que são a
+captura da tela, e a transmissão morria junto (nem a malha P2P teria o que mandar).
 
 **Qualidade com vários espectadores.** Na malha P2P cada espectador recebe uma cópia do vídeo, e o computador de quem
 transmite codifica uma vez por espectador. Para a imagem não ficar borrada quando a internet aperta:
