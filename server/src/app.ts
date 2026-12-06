@@ -54,6 +54,8 @@ export interface ServerOptions {
   music?: MusicFactory;
   /** Limites de ritmo (ver rate-limit.ts); sem eles, os padrões. */
   limits?: RateLimits;
+  /** Quanto a sessão de voz de quem perdeu a conexão fica guardada (ver `VOICE_GRACE_MS`); 0 desliga. */
+  voiceGraceMs?: number;
 }
 
 export interface RunningServer {
@@ -77,6 +79,7 @@ export async function startServer(
     music: createMusic,
     embeds = createEmbeds(),
     limits = createRateLimits(),
+    voiceGraceMs,
   }: ServerOptions,
 ): Promise<RunningServer> {
   const throttle = new LoginThrottle();
@@ -213,7 +216,7 @@ export async function startServer(
     registerDirect(socket, store, limits);
     registerManagement(io, socket, store, limits);
     registerAdmin(io, socket, store, uploads, limits);
-    registerVoice(io, socket, store, ice, sfu, limits);
+    registerVoice(io, socket, store, ice, sfu, limits, voiceGraceMs);
     registerDiagnostics(socket, ice, limits);
     registerMusic(socket, () => music, limits, isMasked);
     registerSounds(io, socket, store, uploads, limits);

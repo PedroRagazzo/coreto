@@ -874,6 +874,16 @@ ao servidor (`voice:join`, `sfu:token`, `stream:start`, `stream:watch`...) têm 
 ficar em "conectando" se a rede travar no meio; se `voice:join` estoura o prazo, o cliente avisa `voice:leave` para
 não deixar um fantasma na sala.
 
+**Queda curta do Socket.IO.** As conexões de voz (WebRTC) não passam pelo servidor, então derrubar só o socket não
+precisa derrubar a chamada. Quando o `disconnect` vem de rede (`transport close`, `transport error`, `ping timeout`), o
+servidor não encerra a sessão de voz: a deixa "solta" por `VOICE_GRACE_MS` (20 s), guardando os sinais que os outros
+mandam para ela. O cliente (`VoiceManager.hold()`) mantém as conexões e, ao reconectar, pede `voice:resume`: o servidor
+religa a sessão ao novo socket, entrega os sinais guardados e a lista da sala segue sem ninguém "sair". Se o prazo passa
+(15 s no cliente, `HOLD_CALL_MS`) ou o servidor recusa (reiniciou, sessão acabou), vale o caminho de antes: desmonta e
+entra de novo (`voice:join`). Saídas de propósito (`client namespace disconnect`) e o `pagehide` de quem fecha a aba
+(`voice:leave`) continuam tirando a pessoa da sala na hora. A transmissão de tela, por ir pelo LiveKit, não depende do
+socket e segue no ar.
+
 **Qualidade com vários espectadores.** Na malha P2P cada espectador recebe uma cópia do vídeo, e o computador de quem
 transmite codifica uma vez por espectador. Para a imagem não ficar borrada quando a internet aperta:
 

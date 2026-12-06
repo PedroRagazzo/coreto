@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06-4',
+    title: 'A chamada não corta numa queda rápida da internet',
+    items: [
+      {
+        title: 'Chamadas e transmissões seguem numa queda curta',
+        text: 'Se a sua internet cair por alguns segundos, a chamada continua: ninguém vê você sair da sala, a voz não precisa ser refeita e quem transmite continua no ar. Se a queda for longa, tudo volta a funcionar como antes: você reentra na chamada sozinho.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06-3',
     title: 'Som da transmissão no fone certo e chamada mais firme',
     items: [

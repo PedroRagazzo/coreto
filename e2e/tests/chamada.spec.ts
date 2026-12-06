@@ -1,5 +1,24 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { audioBytesReceived, joinCall, openPerson, startScreen } from '../support/app';
+
+/**
+ * Guarda as conexões em tempo real da página, para derrubá-las como faz a rede. Com `forgetCalls`, o servidor responde que a
+ * chamada já acabou quando a pessoa tenta retomá-la (como depois de um reinício do servidor ou de passar do prazo): ela
+ * precisa entrar de novo, do jeito de sempre.
+ */
+async function watchSockets(page: Page, { forgetCalls }: { forgetCalls: boolean }): Promise<{ close(): void }[]> {
+  const sockets: { close(): void }[] = [];
+  await page.routeWebSocket(/socket\.io/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      const resume = forgetCalls && typeof message === 'string' ? /^42(\d*)\["voice:resume"/.exec(message) : null;
+      if (resume) ws.send(`43${resume[1]}[{"ok":false,"error":"A chamada já acabou."}]`);
+      else server.send(message);
+    });
+    sockets.push(ws);
+  });
+  return sockets;
+}
 
 test.describe('chamada de voz', () => {
   test('duas pessoas entram na sala, se veem na lista e a voz de uma chega na outra', async ({ browser }) => {
@@ -114,11 +133,7 @@ test.describe('chamada de voz', () => {
     const ana = await openPerson(browser, 'Ana');
     const bruno = await openPerson(browser, 'Bruno');
     // Guarda as conexões em tempo real da Ana para derrubar a atual, como faz um reinício do servidor.
-    const sockets: { close(): void }[] = [];
-    await ana.page.routeWebSocket(/socket\.io/, (ws) => {
-      ws.connectToServer();
-      sockets.push(ws);
-    });
+    const sockets = await watchSockets(ana.page, { forgetCalls: true });
     await ana.page.reload();
     await joinCall(ana.page);
     await joinCall(bruno.page);
@@ -134,13 +149,73 @@ test.describe('chamada de voz', () => {
     await expect(ana.page.getByRole('button', { name: 'Ativar microfone' })).toBeVisible();
     await expect(room).toContainText(ana.name);
 
-    // A queda ficou anotada no Diagnóstico: numa chamada, com o motivo e o tempo que levou para voltar.
+    // A queda ficou anotada no Diagnóstico: numa chamada, com o motivo e o tempo que levou para voltar (a lista é lida ao abrir,
+    // então espera a conexão voltar antes).
+    await expect
+      .poll(() => ana.page.evaluate(() => localStorage.getItem('coreto:drops') ?? ''), { timeout: 20_000 })
+      .toContain('"backMs"');
     await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
     await ana.page.getByRole('navigation', { name: 'Categorias' }).getByRole('button', { name: 'Diagnóstico' }).click();
     const drops = ana.page.getByRole('list', { name: 'Quedas de conexão' });
     await expect(drops).toContainText('numa chamada');
     await expect(drops).toContainText('voltou em');
     await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
+  test('numa queda curta da conexão a chamada segue: as conexões diretas continuam as mesmas e a voz não para', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    const sockets = await watchSockets(ana.page, { forgetCalls: false });
+    await ana.page.reload();
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await expect.poll(() => audioBytesReceived(ana.page), { timeout: 20_000 }).toBeGreaterThan(2_000);
+    // Marca as conexões diretas de agora: se forem refeitas, as novas não terão a marca.
+    await ana.page.evaluate(() => {
+      for (const pc of (window as unknown as { __peers?: RTCPeerConnection[] }).__peers ?? []) (pc as unknown as { __mesma: boolean }).__mesma = true;
+    });
+
+    sockets.at(-1)?.close();
+
+    // Para os outros a Ana nunca saiu, e para ela a chamada nem chegou a cair.
+    const room = bruno.page.getByRole('list', { name: 'Na sala Sala de estar' });
+    await expect(room).toContainText(ana.name);
+    await expect(ana.page.getByText('Voz conectada')).toBeVisible();
+    // Quando a conexão com o servidor volta, a queda fica anotada com o tempo que levou.
+    await expect
+      .poll(() => ana.page.evaluate(() => localStorage.getItem('coreto:drops') ?? ''), { timeout: 20_000 })
+      .toContain('"backMs"');
+    await expect(room).toContainText(ana.name);
+
+    // Só as conexões em andamento: a sala pode ainda trazer, por até 20 s, quem saiu do teste anterior sem se despedir (as páginas
+    // com `routeWebSocket` perdem o aviso de saída ao fechar), e com ela nunca se conecta.
+    const peers = await ana.page.evaluate(() =>
+      ((window as unknown as { __peers?: RTCPeerConnection[] }).__peers ?? []).filter((pc) => pc.connectionState === 'connected').map((pc) => ({
+        mesma: Boolean((pc as unknown as { __mesma?: boolean }).__mesma),
+        state: pc.connectionState,
+      })),
+    );
+    expect(peers).toEqual([{ mesma: true, state: 'connected' }]);
+    const before = await audioBytesReceived(ana.page);
+    await expect.poll(() => audioBytesReceived(ana.page), { timeout: 20_000 }).toBeGreaterThan(before + 2_000);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
+  test('quem transmite continua no ar depois de uma queda curta da conexão, sem precisar retomar', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana', { screen: { color: '#7a2d9e', width: 1280, height: 720 } });
+    const sockets = await watchSockets(ana.page, { forgetCalls: false });
+    await ana.page.reload();
+    await joinCall(ana.page);
+    await startScreen(ana.page);
+
+    sockets.at(-1)?.close();
+    await expect
+      .poll(() => ana.page.evaluate(() => localStorage.getItem('coreto:drops') ?? ''), { timeout: 20_000 })
+      .toContain('"backMs"');
+
+    await expect(ana.page.getByRole('region', { name: 'Sua tela' })).toBeVisible();
+    await expect(ana.page.getByText('Sua transmissão caiu junto com a conexão.')).toHaveCount(0);
+    await ana.context.close();
   });
 
   test('recarregar a página (F5 ou Ctrl+F5) no meio da chamada volta para a mesma sala, ainda mutado', async ({ browser }) => {
@@ -193,11 +268,7 @@ test.describe('chamada de voz', () => {
 
   test('o app de desktop pode retomar a transmissão sozinho: o evento de retomada volta ao ar sem clicar no botão', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana', { screen: { color: '#7a2d9e', width: 1280, height: 720 } });
-    const sockets: { close(): void }[] = [];
-    await ana.page.routeWebSocket(/socket\.io/, (ws) => {
-      ws.connectToServer();
-      sockets.push(ws);
-    });
+    const sockets = await watchSockets(ana.page, { forgetCalls: true });
     await ana.page.reload();
     await joinCall(ana.page);
     await startScreen(ana.page);
@@ -214,11 +285,7 @@ test.describe('chamada de voz', () => {
 
   test('quem transmitia vê o botão para retomar a transmissão depois da queda, e um clique volta ao ar', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana', { screen: { color: '#7a2d9e', width: 1280, height: 720 } });
-    const sockets: { close(): void }[] = [];
-    await ana.page.routeWebSocket(/socket\.io/, (ws) => {
-      ws.connectToServer();
-      sockets.push(ws);
-    });
+    const sockets = await watchSockets(ana.page, { forgetCalls: true });
     await ana.page.reload();
     await joinCall(ana.page);
     await startScreen(ana.page);

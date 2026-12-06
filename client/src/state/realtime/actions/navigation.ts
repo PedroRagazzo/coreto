@@ -16,10 +16,10 @@ export function createNavigation({ dispatch, stateRef, socketRef }: ActionContex
     }
   };
 
-  const openChannel = (snapshot: SpaceSnapshot | null, channelId: Id, { keepHistory = false } = {}) => {
+  const openChannel = (snapshot: SpaceSnapshot | null, channelId: Id, { keepHistory = false, keepView = false } = {}) => {
     const channel = snapshot?.channels.find((c) => c.id === channelId);
     if (!snapshot || channel?.kind !== 'text') return;
-    dispatch({ type: 'channel:select', spaceId: snapshot.space.id, channelId });
+    dispatch({ type: 'channel:select', spaceId: snapshot.space.id, channelId, keepView });
     // Recarrega a página mais recente (cobre mensagens perdidas numa reconexão), menos ao
     // pular para uma mensagem antiga: aí a lista já foi montada em volta dela.
     if (!keepHistory && !stateRef.current.detached[channelId]) void loadHistory(channelId);
@@ -32,8 +32,8 @@ export function createNavigation({ dispatch, stateRef, socketRef }: ActionContex
     void loadHistory(conversationId);
   };
 
-  const selectSpace = async (spaceId: Id | null, focusChannelId?: Id) => {
-    dispatch({ type: 'space:select', spaceId });
+  const selectSpace = async (spaceId: Id | null, focusChannelId?: Id, keepView = false) => {
+    dispatch({ type: 'space:select', spaceId, keepView });
     const socket = socketRef.current;
     if (spaceId === null) {
       const { activeDirectId } = stateRef.current;
@@ -52,11 +52,12 @@ export function createNavigation({ dispatch, stateRef, socketRef }: ActionContex
     if (focusChannelId) return openChannel(res.data, focusChannelId, { keepHistory: true });
     const remembered = stateRef.current.activeChannelBySpace[spaceId];
     const target = res.data.channels.find((c) => c.id === remembered) ?? res.data.channels.find((c) => c.kind === 'text');
-    if (target) openChannel(res.data, target.id);
+    if (target) openChannel(res.data, target.id, { keepView });
   };
 
   const actions = {
     selectSpace: (spaceId) => void selectSpace(spaceId),
+    reopenSpace: (spaceId) => void selectSpace(spaceId, undefined, true),
     selectChannel,
     selectDirect,
 

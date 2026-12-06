@@ -78,11 +78,13 @@ export class TestServer {
     private readonly uploadQuotaBytes?: number,
     /** Limites de ritmo; sem eles, os padrões do servidor. */
     private readonly limits?: RateLimits,
+    /** Quanto a sessão de voz de quem perdeu a conexão fica guardada; sem isto, o padrão do servidor. */
+    private readonly voiceGraceMs?: number,
   ) {}
 
   /** Apaga o banco de teste, recria os dados de demonstração e sobe o servidor. */
   static async start(
-    options: { music?: MusicFactory; sfu?: SfuConfig; embeds?: EmbedService; uploadQuotaBytes?: number; limits?: RateLimits } = {},
+    options: { music?: MusicFactory; sfu?: SfuConfig; embeds?: EmbedService; uploadQuotaBytes?: number; limits?: RateLimits; voiceGraceMs?: number } = {},
   ): Promise<TestServer> {
     if (!TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL não definida.');
     assertTestDatabase(TEST_DATABASE_URL);
@@ -97,6 +99,7 @@ export class TestServer {
       options.embeds,
       options.uploadQuotaBytes,
       options.limits,
+      options.voiceGraceMs,
     );
     await harness.boot();
     return harness;
@@ -220,6 +223,7 @@ export class TestServer {
       uploadQuotaBytes: this.uploadQuotaBytes,
       music: this.music,
       limits: this.limits,
+      voiceGraceMs: this.voiceGraceMs,
     });
   }
 }

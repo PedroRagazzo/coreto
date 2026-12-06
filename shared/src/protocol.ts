@@ -339,6 +339,11 @@ export interface ClientToServerEvents {
   'read:mark': (req: { channelId: Id }) => void;
   'voice:join': (req: { channelId: Id }, ack: (res: Ack<VoiceJoinResult>) => void) => void;
   'voice:leave': () => void;
+  /**
+   * Depois de uma queda curta da conexão: volta para a chamada que o servidor guardou (ver `VOICE_GRACE_MS`). A resposta traz quem
+   * está na sala agora; sem a chamada (já acabou), recusa e o cliente entra de novo como sempre.
+   */
+  'voice:resume': (req: { channelId: Id }, ack: (res: Ack<VoiceJoinResult>) => void) => void;
   'voice:state': (req: { muted: boolean; deafened: boolean }) => void;
   /** Liga ou desliga a câmera na sala em que está; ligar exige STREAM. */
   'voice:video': (req: { enabled: boolean }, ack: (res: Ack<null>) => void) => void;

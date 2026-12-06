@@ -45,6 +45,8 @@ const LEVELER_POLL_MS = 100;
 const QUALITY_POLL_MS = 2000;
 /** Quanto esperar a resposta do servidor aos pedidos da chamada, para a tela não ficar em "conectando" para sempre. */
 const ACK_TIMEOUT_MS = 10_000;
+/** Sinais guardados enquanto o servidor está fora do ar; passando disso, os mais novos são descartados. */
+const MAX_HELD_SIGNALS = 300;
 
 interface Meter {
   source: MediaStreamAudioSourceNode;
@@ -673,6 +675,10 @@ export class VoiceManager {
   private screenViewers = new Set<Id>();
   /** Sinais são processados um por vez, na ordem de chegada (o candidato não pode passar à frente da oferta). */
   private signals: Promise<void> = Promise.resolve();
+  /** A conexão com o servidor caiu, mas a chamada foi mantida à espera da volta (ver `hold`). */
+  private held = false;
+  /** O que as conexões diretas quiseram sinalizar enquanto o servidor estava fora do ar; sai quando a chamada é retomada. */
+  private heldSignals: { to: Id; signal: SignalPayload }[] = [];
 
   constructor(
     private readonly socket: AppSocket,
@@ -743,6 +749,43 @@ export class VoiceManager {
     this.teardown();
   }
 
+  /**
+   * A conexão com o servidor caiu (rede). Mantém a chamada como está: o áudio e a tela seguem pelas conexões diretas, que não
+   * dependem do servidor, e a sinalização espera a volta. Devolve `false` se não havia chamada a manter.
+   */
+  hold(): boolean {
+    if (!this.localStream) return false;
+    this.held = true;
+    return true;
+  }
+
+  /**
+   * A conexão com o servidor voltou: pede de volta a chamada que ele guardou. Com `false` ela já acabou lá, e quem chama
+   * deve encerrar tudo aqui (`teardown`) e entrar de novo.
+   */
+  async resume(channelId: Id): Promise<boolean> {
+    if (!this.held || !this.localStream) return false;
+    const res: Ack<VoiceJoinResult> | null = await this.socket
+      .timeout(ACK_TIMEOUT_MS)
+      .emitWithAck('voice:resume', { channelId })
+      .catch(() => null);
+    // Saiu da chamada (ou o servidor recusou) enquanto esperava.
+    if (!this.held || !this.localStream || !res?.ok) return false;
+    const { peers, iceServers, iceTransportPolicy, sfu } = res.data;
+    this.iceServers = iceServers;
+    this.iceTransportPolicy = iceTransportPolicy;
+    this.sfuAvailable = sfu;
+    // Quem saiu da chamada nesse meio-tempo: os avisos de saída se perderam.
+    for (const peerId of [...this.peers.keys()]) if (!peers.includes(peerId)) this.closePeer(peerId);
+    this.held = false;
+    const queued = this.heldSignals.splice(0);
+    for (const { to, signal } of queued) if (this.peers.has(to)) this.signal(to, signal);
+    // Quem chegou nesse meio-tempo liga para nós (o servidor entrega os sinais guardados); as conexões que não se
+    // recuperaram sozinhas refazem o caminho agora.
+    for (const peer of this.peers.values()) if (peer.pc.connectionState !== 'connected') peer.pc.restartIce();
+    return true;
+  }
+
   /** Encerra tudo localmente sem avisar o servidor (ele já encerrou ou caiu). */
   teardown(): void {
     this.stopScreen();
@@ -770,6 +813,8 @@ export class VoiceManager {
     this.playback = null;
     this.localStream = null;
     this.selfId = null;
+    this.held = false;
+    this.heldSignals = [];
   }
 
   /**
@@ -1624,6 +1669,11 @@ export class VoiceManager {
   }
 
   private signal(to: Id, signal: SignalPayload): void {
+    // Sem o servidor, a sinalização espera (ele descartaria o que chegasse antes de a chamada ser retomada).
+    if (this.held) {
+      if (this.heldSignals.length < MAX_HELD_SIGNALS) this.heldSignals.push({ to, signal });
+      return;
+    }
     this.socket.emit('voice:signal', { to, signal });
   }
 

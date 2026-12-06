@@ -24,6 +24,8 @@ import type { RealtimeActions } from './types';
 const TYPING_TTL_MS = 6_000;
 /** Depois de quanto tempo sem conexão (ou sem a página aberta) a chamada não volta mais sozinha. */
 const RESUME_CALL_MS = 300_000;
+/** Quanto a chamada é mantida durante uma queda de rede; menos que o prazo do servidor (`VOICE_GRACE_MS`). */
+const HOLD_CALL_MS = 15_000;
 /** De quanto em quanto tempo a aba confere se o site ganhou versão nova. */
 const UPDATE_CHECK_MS = 60_000;
 /** Com texto escrito e não enviado, a atualização espera até esse tempo para não perdê-lo. */
@@ -94,6 +96,9 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   /** A chamada que caiu junto com a conexão, para voltar a ela quando a conexão voltar. */
   // Também vale para a chamada em que a pessoa estava quando recarregou a página (F5, Ctrl+F5 ou atualização automática).
   let resumable: (ResumableCall & { droppedAt: number }) | null = recallCall(RESUME_CALL_MS);
+  /** A chamada mantida durante uma queda de rede, à espera de a conexão voltar (ver `VoiceManager.hold`). */
+  let heldCall: (ResumableCall & { droppedAt: number }) | null = null;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A aba confere se o servidor já entrega uma versão nova do site e, se sim, recarrega sozinha. A chamada em que a pessoa
   // estava volta sozinha em seguida (ver `saveCallForReload`).
@@ -137,8 +142,11 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   document.addEventListener('visibilitychange', onVisible);
 
   /** Ao sair da página (recarregar, atualizar), guarda a chamada para voltar a ela quando a página abrir de novo. */
-  const saveCallForReload = () => {
+  const saveCallForReload = (event?: PageTransitionEvent) => {
     const { myVoice } = stateRef.current;
+    // Fechar a aba não é uma queda de rede: avisa que saiu, para os outros não verem a pessoa "ainda na sala" até o servidor
+    // desistir de esperar por ela (ver `VOICE_GRACE_MS`). Com a página guardada para voltar (`persisted`), a chamada segue.
+    if (myVoice.channelId && !event?.persisted && socket.connected) socket.emit('voice:leave');
     if (myVoice.channelId && myVoice.spaceId) {
       rememberCall({
         channelId: myVoice.channelId,
@@ -161,16 +169,13 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
     const callSpace = resumable && spaces.some((s) => s.id === resumable?.spaceId) ? resumable.spaceId : null;
     const target = firstSessionRef.current ? (callSpace ?? spaces[0]?.id ?? null) : stateRef.current.activeSpaceId;
     firstSessionRef.current = false;
-    actions.selectSpace(target);
+    // Se a chamada foi mantida durante a queda, a tela dela (e a transmissão aberta) continua como estava.
+    if (heldCall) actions.reopenSpace(target);
+    else actions.selectSpace(target);
 
     // Reconectou depois de cair no meio de uma chamada, ou recarregou a página nela (o servidor reiniciou numa atualização,
     // a pessoa apertou Ctrl+F5): volta para a chamada.
-    const call = resumable;
-    resumable = null;
-    forgetCall();
-    void checkForUpdate();
-    const { myVoice } = stateRef.current;
-    if (call && Date.now() - call.droppedAt <= RESUME_CALL_MS && !myVoice.channelId && !myVoice.connecting) {
+    const rejoin = (call: ResumableCall & { droppedAt: number }) =>
       void actions.rejoinVoice(call).then(async (joined) => {
         // Quem transmitia no app de desktop volta ao ar sozinho, com a mesma tela ou janela de antes. (Um pouco de espera para o
         // estado da chamada chegar à tela; no navegador isso não existe e fica o botão "Retomar transmissão".)
@@ -178,7 +183,33 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
         await new Promise((resolve) => setTimeout(resolve, 400));
         await desktop.resumeCapture().catch(() => false);
       });
+
+    // A chamada foi mantida durante a queda: pede de volta a que o servidor guardou. Se ela já acabou lá (o servidor
+    // reiniciou, o prazo passou), recomeça pelo caminho de sempre. Quem saiu da chamada no meio da queda não volta a ela.
+    const held = heldCall;
+    if (held) {
+      clearTimeout(holdTimer);
+      heldCall = null;
+      const channelId = stateRef.current.myVoice.channelId;
+      void (channelId ? voice.resume(channelId) : Promise.resolve(true)).then(async (resumed) => {
+        if (resumed) return;
+        voice.teardown();
+        dispatch({ type: 'voice:self', patch: IDLE_VOICE });
+        // Espera a tela registrar que saiu da chamada: entrar de novo antes disso seria tomado como "já está nela".
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        rejoin(held);
+      });
+      forgetCall();
+      void checkForUpdate();
+      return;
     }
+
+    const call = resumable;
+    resumable = null;
+    forgetCall();
+    void checkForUpdate();
+    const { myVoice } = stateRef.current;
+    if (call && Date.now() - call.droppedAt <= RESUME_CALL_MS && !myVoice.channelId && !myVoice.connecting) rejoin(call);
   });
   socket.on('account:masks', ({ masks }) => dispatch({ type: 'account:masks', masks }));
   // O que está na tela precisa ser buscado de novo; a chamada em andamento volta sozinha depois (ver `saveCallForReload`).
@@ -266,10 +297,25 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
       dropped && myVoice.channelId && myVoice.spaceId
         ? { channelId: myVoice.channelId, spaceId: myVoice.spaceId, muted: myVoice.muted, deafened: myVoice.deafened, streaming: myVoice.streaming, droppedAt: Date.now() }
         : null;
-    // O servidor encerra a sessão de voz quando o socket cai.
+    dispatch({ type: 'connection', connection: 'disconnected' });
+    // Queda de rede no meio da chamada: o servidor guarda a sessão por uns segundos (ver `VOICE_GRACE_MS`), e as conexões
+    // diretas não dependem dele. Mantém a chamada à espera da volta, sem cortar o áudio nem a transmissão.
+    if (dropped && resumable && voice.hold()) {
+      heldCall = resumable;
+      resumable = null;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        // Não voltou a tempo: o servidor já deu a chamada por encerrada. Encerra aqui e tenta entrar de novo ao reconectar.
+        resumable = heldCall;
+        heldCall = null;
+        voice.teardown();
+        dispatch({ type: 'voice:self', patch: IDLE_VOICE });
+      }, HOLD_CALL_MS);
+      return;
+    }
+    // O servidor encerra a sessão de voz quando o socket cai de propósito.
     voice.teardown();
     dispatch({ type: 'voice:self', patch: IDLE_VOICE });
-    dispatch({ type: 'connection', connection: 'disconnected' });
   });
   socket.on('connect_error', (err: Error & { data?: { code?: string } }) => {
     if (err.data?.code === INVALID_SESSION) {
@@ -284,6 +330,7 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
 
   return () => {
     clearInterval(updateTimer);
+    clearTimeout(holdTimer);
     stopUsage();
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('pagehide', saveCallForReload);

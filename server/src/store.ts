@@ -71,6 +71,13 @@ export interface VoiceSession extends VoiceParticipant {
   streamPreviewAt: number;
   /** Entrou com a máscara na conta: fica sozinha na sala, e ninguém a vê nem a ouve. */
   hidden?: boolean;
+  /**
+   * Preenchido enquanto a conexão da pessoa está fora do ar (queda de rede): a sessão fica guardada por uns segundos para ela
+   * voltar sem sair da chamada. Guarda os sinais que os outros mandaram nesse meio-tempo, entregues quando ela volta.
+   */
+  pendingSignals?: { from: Id; signal: SignalPayload }[];
+  /** Encerra a sessão se a pessoa não voltar a tempo. */
+  detachTimer?: ReturnType<typeof setTimeout>;
 }
 
 export const toParticipant = ({

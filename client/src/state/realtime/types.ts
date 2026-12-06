@@ -65,9 +65,10 @@ export type Action =
   | { type: 'channel:deleted'; spaceId: Id; channelId: Id }
   | { type: 'dm:upsert'; payload: DirectConversationPayload }
   | { type: 'dm:select'; conversationId: Id }
-  | { type: 'space:select'; spaceId: Id | null }
+  /** `keepView`: reabrir o espaço depois de uma reconexão não fecha o palco nem a tela da chamada. */
+  | { type: 'space:select'; spaceId: Id | null; keepView?: boolean }
   | { type: 'space:snapshot'; snapshot: SpaceSnapshot }
-  | { type: 'channel:select'; spaceId: Id; channelId: Id }
+  | { type: 'channel:select'; spaceId: Id; channelId: Id; keepView?: boolean }
   | { type: 'messages:history'; channelId: Id; messages: Message[]; reachedStart: boolean; latest?: boolean }
   | { type: 'messages:newer'; channelId: Id; messages: Message[]; reachedEnd: boolean }
   | {
@@ -119,6 +120,8 @@ export type ActionOf<T extends Action['type']> = Extract<Action, { type: T }>;
 
 export interface RealtimeActions {
   selectSpace(spaceId: Id | null): void;
+  /** Reabre o espaço depois de a conexão voltar (busca de novo o que é do servidor), sem fechar o palco nem a tela da chamada. */
+  reopenSpace(spaceId: Id | null): void;
   selectChannel(channelId: Id): void;
   /** Cria um espaço e abre ele. Resolve com erro ou `null`. */
   createSpace(name: string): Promise<string | null>;

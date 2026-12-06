@@ -203,9 +203,7 @@ export function spaceSelect(state: RealtimeState, action: ActionOf<'space:select
   return {
     ...state,
     replyingTo: null,
-    stages: [],
-    focusedStage: null,
-    callView: false,
+    ...(action.keepView ? {} : { stages: [], focusedStage: null, callView: false }),
     activeSpaceId: action.spaceId,
     snapshot: state.snapshot?.space.id === action.spaceId ? state.snapshot : null,
   };
@@ -228,9 +226,7 @@ export function channelSelect(state: RealtimeState, action: ActionOf<'channel:se
   return {
     ...state,
     replyingTo: null,
-    stages: [],
-    focusedStage: null,
-    callView: false,
+    ...(action.keepView ? {} : { stages: [], focusedStage: null, callView: false }),
     activeChannelBySpace: { ...state.activeChannelBySpace, [action.spaceId]: action.channelId },
   };
 }

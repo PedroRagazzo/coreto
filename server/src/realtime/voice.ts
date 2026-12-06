@@ -16,6 +16,17 @@ import type { IceConfig } from '../turn.js';
 import { channelWithPermission, isFunction } from './guards.js';
 import { rooms, type AppSocket, type IO } from './types.js';
 
+/**
+ * Quando a conexão de alguém cai por problema de rede (troca de Wi-Fi, queda curta), a sessão de voz dela fica guardada por
+ * este tempo: se a pessoa volta, retoma a chamada sem que as conexões diretas com os outros sejam refeitas. Passado o prazo,
+ * sai da sala como se tivesse desconectado agora.
+ */
+export const VOICE_GRACE_MS = 20_000;
+/** Motivos de desconexão que são a rede caindo, e não a pessoa (ou o servidor) encerrando de propósito. */
+const DROPPED_REASONS = new Set(['transport close', 'transport error', 'ping timeout']);
+/** Sinais guardados para quem está fora do ar; passando disso, os mais novos são descartados. */
+const MAX_PENDING_SIGNALS = 300;
+
 const MAX_SDP_LENGTH = 100_000;
 const MAX_STREAM_ID_LENGTH = 100;
 const isStreamId = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= MAX_STREAM_ID_LENGTH;
@@ -71,6 +82,7 @@ function sendOwnRoster(io: IO, session: VoiceSession, participants: VoicePartici
  * Com `reason`, também avisa o dono da sessão, que ainda não sabe que saiu.
  */
 export function endVoiceSession(io: IO, store: Store, session: VoiceSession, reason?: string): void {
+  clearTimeout(session.detachTimer);
   store.voice.delete(session.userId);
   // A sessão com máscara ninguém conhecia: só a própria pessoa precisa saber que acabou.
   if (session.hidden) {
@@ -93,7 +105,15 @@ function stopWatchersOf(store: Store, streamer: VoiceSession): void {
   }
 }
 
-export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceConfig, sfu: SfuConfig | null, limits: RateLimits): void {
+export function registerVoice(
+  io: IO,
+  socket: AppSocket,
+  store: Store,
+  ice: IceConfig,
+  sfu: SfuConfig | null,
+  limits: RateLimits,
+  graceMs = VOICE_GRACE_MS,
+): void {
   const { userId } = socket.data;
   // Cada aviso de estado (mutar, câmera, transmitir, assistir) é repassado à sala inteira: o limite é por pessoa.
   // Sair e parar de transmitir/assistir nunca são recusados: só diminuem o estado, e ficar preso nele seria pior.
@@ -148,7 +168,45 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
   });
 
   socket.on('voice:leave', leave);
-  socket.on('disconnect', leave);
+  socket.on('disconnect', (reason) => {
+    const session = store.voice.get(userId);
+    if (session?.socketId !== socket.id) return;
+    // A pessoa (ou o servidor) encerrou de propósito: sai na hora.
+    if (!DROPPED_REASONS.has(reason) || graceMs <= 0) return endSession(session);
+    // A rede caiu: guarda a sessão por um tempo. Quem a chamava segue achando que ela está na sala; os sinais que mandarem
+    // ficam esperando (ver `voice:signal`) e chegam quando a pessoa voltar.
+    session.pendingSignals = [];
+    session.detachTimer = setTimeout(() => {
+      if (store.voice.get(userId) === session && session.pendingSignals) endSession(session);
+    }, graceMs);
+    session.detachTimer.unref();
+  });
+
+  socket.on('voice:resume', (req, ack) => {
+    if (!isFunction(ack)) return;
+    if (!limits.voiceJoin.take(userId)) return ack(TOO_FAST);
+    const session = store.voice.get(userId);
+    const gone = { ok: false, error: 'A chamada já acabou.' } as const;
+    if (!session || session.channelId !== req?.channelId) return ack(gone);
+    if (!channelWithPermission(store, userId, session.channelId, 'voice', Permission.CONNECT)) {
+      endSession(session);
+      return ack(gone);
+    }
+    // Este socket passa a ser o da sessão. Se o antigo ainda não tinha sido dado como caído, a saída dele já não encerra nada.
+    clearTimeout(session.detachTimer);
+    const pending = session.pendingSignals ?? [];
+    session.detachTimer = undefined;
+    session.pendingSignals = undefined;
+    session.socketId = socket.id;
+    if (!session.hidden) void socket.join(rooms.voice(session.channelId));
+    const peers = session.hidden ? [] : store.voiceIn(session.channelId).filter((s) => s.userId !== userId).map((s) => s.userId);
+    ack({
+      ok: true,
+      data: { peers, iceServers: ice.iceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !session.hidden && Boolean(sfu?.ready()) },
+    });
+    for (const { from, signal } of pending) socket.emit('voice:signal', { from, signal });
+    broadcastRoster(io, store, session.spaceId, session.channelId);
+  });
 
   socket.on('voice:state', (req) => {
     const session = store.voice.get(userId);
@@ -315,6 +373,11 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     // Quem vive no servidor (o bot de música) recebe a sinalização direto, sem passar por um socket.
     for (const observer of store.voiceObservers) {
       if (observer.signal?.(userId, target.userId, req.signal)) return;
+    }
+    // Quem está com a conexão fora do ar recebe o que for mandado quando voltar (ver `voice:resume`).
+    if (target.pendingSignals) {
+      if (target.pendingSignals.length < MAX_PENDING_SIGNALS) target.pendingSignals.push({ from: userId, signal: req.signal });
+      return;
     }
     io.to(target.socketId).emit('voice:signal', { from: userId, signal: req.signal });
   });
