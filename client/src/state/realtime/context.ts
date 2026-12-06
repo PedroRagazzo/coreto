@@ -21,6 +21,8 @@ export interface ActionContext {
   lastTypingRef: MutableRefObject<{ channelId: Id | null; at: number }>;
   /** Links cujo cartão já foi pedido (um pedido por link, mesmo que ele apareça em várias mensagens). */
   previewsAskedRef: MutableRefObject<Set<string>>;
+  /** Volta para a tela de entrar (a sessão acabou: a pessoa saiu da conta, ou o servidor a encerrou). */
+  onSessionInvalidRef: MutableRefObject<() => void>;
 }
 
 /** Faz um pedido ao servidor e devolve o erro para mostrar (ou `null` se deu certo). */

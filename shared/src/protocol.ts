@@ -324,6 +324,13 @@ export interface ClientToServerEvents {
    * Responde com o nome que ficou à mostra.
    */
   'account:rename': (req: { name: string }, ack: (res: Ack<{ displayName: string }>) => void) => void;
+  /**
+   * Troca o PIN da própria conta, conferindo o de agora. Quem errou o PIN de agora entra na mesma contagem de erros do
+   * login. Ao trocar, as outras sessões da conta (outros aparelhos e navegadores) acabam: só esta continua aberta.
+   */
+  'account:change-pin': (req: { currentPin: string; newPin: string }, ack: (res: Ack<null>) => void) => void;
+  /** Sai da conta: acaba a sessão desta janela (e de todas as abas do mesmo navegador, que dividem o token). */
+  'account:logout': (ack: (res: Ack<null>) => void) => void;
   'typing:start': (req: { channelId: Id }) => void;
   /** O usuário viu o canal: zera as menções dele ali. */
   'mentions:ack': (req: { channelId: Id }) => void;
@@ -385,6 +392,8 @@ export interface ServerToClientEvents {
   'account:masks': (payload: { masks: AccountMask[] }) => void;
   /** O servidor pede que a página recarregue (a chamada em andamento volta sozinha). */
   'session:reload': () => void;
+  /** A sessão desta janela acabou (a pessoa saiu da conta, ou trocou o PIN em outro lugar): é preciso entrar de novo. */
+  'session:ended': () => void;
   /** Um espaço novo foi criado; todos os usuários já são membros dele. */
   'space:created': (space: Space) => void;
   'space:updated': (space: Space) => void;

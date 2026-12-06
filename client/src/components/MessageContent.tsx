@@ -1,10 +1,11 @@
 import { parseMarkup, type MarkupNode } from '@shared/markup';
+import { playableKind } from '@shared/media';
 import { isImageAttachment, type Attachment, type ImageAttachment, type Message } from '@shared/models';
 import { ExternalLink, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatMessageTime } from '../lib/format';
 import { attachmentUrl } from '../lib/uploads';
-import { ExpiredList, FileList } from './FileCard';
+import { ExpiredList, FileList, MediaList } from './FileCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { PollCard } from './PollCard';
 import { RouletteCard } from './RouletteCard';
@@ -161,10 +162,13 @@ function Attachments({ attachments }: { attachments: Attachment[] }) {
   const available = attachments.filter((a) => !a.expired);
   const expired = attachments.filter((a) => a.expired);
   const images = available.filter(isImageAttachment);
-  const files = available.filter((a) => !isImageAttachment(a));
+  const others = available.filter((a) => !isImageAttachment(a));
+  const media = others.filter((a) => playableKind(a.fileName));
+  const files = others.filter((a) => !playableKind(a.fileName));
   return (
     <>
       {images.length > 0 && <AttachmentGallery attachments={images} />}
+      {media.length > 0 && <MediaList files={media} />}
       {files.length > 0 && <FileList files={files} />}
       {expired.length > 0 && <ExpiredList files={expired} />}
     </>

@@ -332,6 +332,27 @@ export class Store {
     }
   }
 
+  /** Acaba a sessão desse token: ele não abre mais o app, e quem o guarda tem que entrar de novo com nome e PIN. */
+  async endSession(token: string): Promise<void> {
+    await this.db.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+  }
+
+  /**
+   * Troca o PIN da conta, conferindo o de agora. As sessões abertas em outros lugares acabam (só a de `keepToken` fica):
+   * quem trocou o PIN para tirar alguém de dentro da conta espera que isso tire.
+   */
+  async changePin(userId: Id, currentPin: string, newPin: string, keepToken: string): Promise<'ok' | 'wrong_pin' | 'no_pin'> {
+    const row = await this.db.user.findUnique({ where: { id: userId }, select: { pinHash: true } });
+    if (!row?.pinHash) return 'no_pin';
+    if (!(await verifyPin(currentPin, row.pinHash))) return 'wrong_pin';
+    const pinHash = await hashPin(newPin);
+    await this.db.$transaction([
+      this.db.user.update({ where: { id: userId }, data: { pinHash } }),
+      this.db.session.deleteMany({ where: { userId, tokenHash: { not: hashToken(keepToken) } } }),
+    ]);
+    return 'ok';
+  }
+
   // ── Foto de perfil ─────────────────────────────────────────────────────────
 
   /** Guarda a foto nova no lugar da anterior e devolve o id dela, que muda a cada troca. */

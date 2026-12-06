@@ -1,7 +1,9 @@
 import { fileKind, formatBytes } from '@shared/files';
+import { playableKind } from '@shared/media';
 import type { Attachment } from '@shared/models';
 import { ATTACHMENT_RETENTION_DAYS } from '@shared/protocol';
 import { Download, FileX, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
 import { attachmentUrl } from '../lib/uploads';
 import { FileIcon } from './FileIcon';
 
@@ -37,6 +39,52 @@ export function ExpiredList({ files }: { files: Attachment[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Os vídeos e áudios da mensagem: tocam aqui mesmo, sem baixar. O formato é um palpite pela extensão do nome (o servidor só
+ * entrega como mídia o que confere pelo conteúdo): se o arquivo não tocar, o cartão de baixar toma o lugar.
+ */
+export function MediaList({ files }: { files: Attachment[] }) {
+  return (
+    <ul aria-label="Vídeos e áudios" className="mt-1 flex flex-col gap-2">
+      {files.map((file) => (
+        <MediaCard key={file.id} file={file} />
+      ))}
+    </ul>
+  );
+}
+
+function MediaCard({ file }: { file: Attachment }) {
+  const kind = playableKind(file.fileName);
+  const [failed, setFailed] = useState(false);
+  if (!kind || failed) return <FileCard file={file} />;
+  const url = attachmentUrl(file);
+  return (
+    <li className="w-full max-w-md">
+      {kind === 'video' ? (
+        <video
+          src={url}
+          controls
+          playsInline
+          preload="metadata"
+          aria-label={file.fileName}
+          onError={() => setFailed(true)}
+          className="max-h-80 w-full rounded-lg bg-black"
+        />
+      ) : (
+        <audio src={url} controls preload="none" aria-label={file.fileName} onError={() => setFailed(true)} className="w-full" />
+      )}
+      <div className="mt-1 flex items-center gap-2 text-xs text-faint">
+        <span className="min-w-0 truncate">{file.fileName}</span>
+        <span aria-hidden>·</span>
+        <span className="shrink-0">{formatBytes(file.size)}</span>
+        <a href={url} download={file.fileName} className="ml-auto flex shrink-0 items-center gap-1 text-link hover:underline">
+          <Download size={13} aria-hidden /> Baixar
+        </a>
+      </div>
+    </li>
   );
 }
 

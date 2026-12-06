@@ -7,14 +7,17 @@
 // com mais de ATTACHMENT_RETENTION_DAYS dias são apagados por `sweepUploads` (nos que passaram do prazo, o registro
 // fica marcado como `expiredAt`, para a mensagem mostrar que o arquivo foi apagado).
 //
-// Segurança: um arquivo que não é imagem NUNCA é servido para o navegador abrir (um .html ou .svg rodaria dentro do
-// site, com acesso à sessão de quem abrir). Sai sempre como `application/octet-stream`, `attachment` e `nosniff`.
+// Segurança: um arquivo que não é imagem nem vídeo/áudio NUNCA é servido para o navegador abrir (um .html ou .svg rodaria
+// dentro do site, com acesso à sessão de quem abrir). Sai sempre como `application/octet-stream`, `attachment` e
+// `nosniff`. Vídeo e áudio só saem como mídia (`inline`) se o CONTEÚDO for de um dos formatos de shared/src/media.ts: o
+// nome e o tipo declarado não valem nada.
 
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { MEDIA_SNIFF_BYTES, parseByteRange, sniffMedia } from '../../shared/src/media.js';
 import { isImageAttachment } from '../../shared/src/models.js';
 import {
   ATTACHMENT_RETENTION_DAYS,
@@ -431,17 +434,42 @@ async function finishUpload(
 const encodedName = (name: string) =>
   encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** GET /uploads/<id> — só anexos já publicados numa mensagem. */
-export async function serveUpload(id: string, res: ServerResponse, store: Store, dir: UploadDir, headOnly = false): Promise<void> {
+/** Os primeiros bytes do arquivo (para reconhecer vídeo e áudio); vazio se o arquivo não abre. */
+async function fileHead(path: string): Promise<Buffer> {
+  const handle = await open(path, 'r').catch(() => null);
+  if (!handle) return Buffer.alloc(0);
+  try {
+    const buffer = Buffer.alloc(MEDIA_SNIFF_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * GET /uploads/<id> — só anexos já publicados numa mensagem. Imagem e vídeo/áudio (reconhecidos pelo conteúdo) saem para o
+ * navegador mostrar ou tocar; o resto sempre baixa. A mídia aceita `Range`, para pular para o meio do vídeo sem baixar tudo.
+ */
+export async function serveUpload(
+  id: string,
+  res: ServerResponse,
+  store: Store,
+  dir: UploadDir,
+  headOnly = false,
+  rangeHeader?: string,
+): Promise<void> {
   const attachment = UUID.test(id) ? await store.publishedAttachment(id) : null;
   if (!attachment) return void res.writeHead(404).end();
 
   const image = isImageAttachment(attachment);
+  const media = image ? null : sniffMedia(await fileHead(dir.file(id)));
   const headers = {
-    // Imagem aparece na página; qualquer outro arquivo só baixa e nunca é interpretado pelo navegador.
-    'content-type': image ? attachment.contentType : FILE_CONTENT_TYPE,
+    // Imagem e mídia aparecem na página; qualquer outro arquivo só baixa e nunca é interpretado pelo navegador.
+    'content-type': image ? attachment.contentType : (media ?? FILE_CONTENT_TYPE),
     'content-length': attachment.size,
-    'content-disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodedName(attachment.fileName)}`,
+    'content-disposition': `${image || media ? 'inline' : 'attachment'}; filename*=UTF-8''${encodedName(attachment.fileName)}`,
+    ...(media && { 'accept-ranges': 'bytes' }),
     // O conteúdo de um id nunca muda.
     'cache-control': 'public, max-age=31536000, immutable',
     // O navegador não pode reinterpretar o arquivo como outra coisa (HTML, script).
@@ -455,13 +483,26 @@ export async function serveUpload(id: string, res: ServerResponse, store: Store,
     return void (exists ? res.writeHead(200, headers).end() : res.writeHead(404).end());
   }
 
-  const stream = createReadStream(dir.file(id));
+  const range = media ? parseByteRange(rangeHeader, attachment.size) : null;
+  if (range === 'invalid') {
+    return void res.writeHead(416, { 'content-range': `bytes */${attachment.size}`, 'cache-control': 'no-store' }).end();
+  }
+
+  const stream = createReadStream(dir.file(id), range ? { start: range.start, end: range.end } : undefined);
   stream.once('error', () => {
     if (!res.headersSent) res.writeHead(404);
     res.end();
   });
   stream.once('open', () => {
-    res.writeHead(200, headers);
+    if (range) {
+      res.writeHead(206, {
+        ...headers,
+        'content-length': range.end - range.start + 1,
+        'content-range': `bytes ${range.start}-${range.end}/${attachment.size}`,
+      });
+    } else {
+      res.writeHead(200, headers);
+    }
     stream.pipe(res);
     // O navegador desistiu no meio (rolou o chat, fechou a aba): sem isto o arquivo ficaria aberto até reiniciar.
     res.once('close', () => stream.destroy());

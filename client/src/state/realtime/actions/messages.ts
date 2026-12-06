@@ -4,6 +4,7 @@ import { firstLink } from '@shared/links';
 import type { Id } from '@shared/models';
 import { HISTORY_PAGE_SIZE } from '@shared/protocol';
 import { saveAvatar } from '../../../lib/avatar';
+import { forgetCall } from '../../../lib/callMemory';
 import { uploadFile } from '../../../lib/uploads';
 import { ask, settle, type ActionContext } from '../context';
 import type { RealtimeActions } from '../types';
@@ -151,6 +152,19 @@ export function createMessageActions(ctx: ActionContext, loadHistory: (channelId
       } catch {
         return 'O servidor não respondeu. Tente de novo.';
       }
+    },
+
+    changePin(currentPin, newPin) {
+      return ask(ctx, (socket) => socket.timeout(10_000).emitWithAck('account:change-pin', { currentPin, newPin }));
+    },
+
+    async logout() {
+      const failure = await ask(ctx, (socket) => socket.timeout(10_000).emitWithAck('account:logout'));
+      if (failure) return failure;
+      // A chamada guardada para voltar depois de recarregar é de quem saiu: a próxima pessoa a entrar não herda a sala.
+      forgetCall();
+      ctx.onSessionInvalidRef.current();
+      return null;
     },
 
     notifyTyping(channelId) {

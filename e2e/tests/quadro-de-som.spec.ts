@@ -1,25 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { joinCall, openPerson, ownSoundsHeard, receivedToneLevels, TRACK_OWN_SOUNDS } from '../support/app';
-
-/** Um WAV mudo de `seconds` segundos (8 kHz, 8 bits, mono): pequeno no arquivo, longo no relógio. */
-function silentWav(seconds: number): Buffer {
-  const rate = 8000;
-  const data = Buffer.alloc(rate * seconds, 128);
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20); // PCM
-  header.writeUInt16LE(1, 22); // mono
-  header.writeUInt32LE(rate, 24);
-  header.writeUInt32LE(rate, 28);
-  header.writeUInt16LE(1, 32);
-  header.writeUInt16LE(8, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
-}
+import { silentWav } from '../support/files';
 
 /** Um WAV estéreo (16 kHz, 16 bits) com um tom de `hz` só no lado esquerdo. */
 function leftToneWav(seconds: number, hz: number): Buffer {

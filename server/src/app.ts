@@ -13,6 +13,7 @@ import { createEmbeds, type EmbedService } from './embeds/service.js';
 import { registerChat } from './realtime/chat.js';
 import { registerDiagnostics } from './realtime/diagnostics.js';
 import { registerDirect } from './realtime/direct.js';
+import { registerAccount } from './realtime/account.js';
 import { registerAdmin } from './realtime/admin.js';
 import { registerManagement } from './realtime/manage.js';
 import { applyMaskChange, installMaskFilter } from './realtime/mask.js';
@@ -153,7 +154,7 @@ export async function startServer(
     }
     const file = /^\/uploads\/([^/]+)$/.exec(path);
     if (file && (req.method === 'GET' || req.method === 'HEAD')) {
-      return void serveUpload(file[1], res, store, uploads, req.method === 'HEAD').catch((err: unknown) => {
+      return void serveUpload(file[1], res, store, uploads, req.method === 'HEAD', req.headers.range).catch((err: unknown) => {
         console.error('[upload]', err);
         if (!res.headersSent) res.writeHead(500).end();
       });
@@ -204,6 +205,7 @@ export async function startServer(
       else openSockets.delete(userId);
     });
     registerPresence(io, socket, store, limits);
+    registerAccount(io, socket, store, limits, throttle);
     registerChat(io, socket, store, uploads, limits, (message, channel) => {
       if (!isMasked(message.authorId)) music?.onMessage(message, channel);
     });

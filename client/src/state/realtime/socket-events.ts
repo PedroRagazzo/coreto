@@ -183,6 +183,11 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   socket.on('account:masks', ({ masks }) => dispatch({ type: 'account:masks', masks }));
   // O que está na tela precisa ser buscado de novo; a chamada em andamento volta sozinha depois (ver `saveCallForReload`).
   socket.on('session:reload', () => window.location.reload());
+  // A sessão acabou em outro lugar (trocaram o PIN, ou saíram da conta em outra aba): volta para a tela de entrar.
+  socket.on('session:ended', () => {
+    forgetCall();
+    onSessionInvalidRef.current();
+  });
   socket.on('account:deleted', ({ userId }) => dispatch({ type: 'account:deleted', userId }));
   socket.on('space:created', (space) => dispatch({ type: 'space:created', space }));
   socket.on('space:updated', (space) => dispatch({ type: 'space:updated', space }));

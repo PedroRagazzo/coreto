@@ -179,6 +179,10 @@ export interface RealtimeActions {
   setAvatar(file: File | null): Promise<string | null>;
   /** Troca o apelido (vazio tira). Devolve o motivo de não ter dado, ou `null`. */
   setNickname(name: string): Promise<string | null>;
+  /** Troca o PIN da conta (o de agora é conferido). Os outros aparelhos saem da conta. Devolve o motivo de não ter dado, ou `null`. */
+  changePin(currentPin: string, newPin: string): Promise<string | null>;
+  /** Sai da conta: acaba a sessão e volta para a tela de entrar. Devolve o motivo de não ter dado, ou `null`. */
+  logout(): Promise<string | null>;
   /** Busca a página anterior à mensagem mais antiga carregada. */
   loadOlder(targetId: Id): void;
   /** Edita uma mensagem sua. Resolve com erro ou `null`. */

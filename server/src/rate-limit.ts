@@ -99,6 +99,8 @@ export function createRateLimits() {
     avatar: limiter([10, 10 * MINUTE]),
     /** Trocar o apelido: cada troca grava no banco e avisa todo mundo. */
     rename: limiter([5, 10 * MINUTE]),
+    /** Trocar o PIN: cada pedido confere um PIN com scrypt, que gasta processador (e os erros ainda contam no login). */
+    pin: limiter([10, 10 * MINUTE]),
     openDirect: limiter([30, MINUTE]),
     voiceJoin: limiter([10, 30 * SECOND]),
     /** Mutar, câmera, começar a transmitir e assistir: cada um avisa a sala inteira. */

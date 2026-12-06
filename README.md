@@ -439,6 +439,18 @@ conta (o de entrar) e o PIN não mudam. Vazio, ou igualzinho ao nome da conta, t
 - Evento `account:rename` (pedido, com resposta) e `user:renamed` para quem divide um espaço ou uma conversa com a pessoa e
   para as outras abas dela. No máximo 5 trocas a cada 10 minutos.
 
+## PIN e saída da conta
+
+Em Configurações, "PIN e saída", a pessoa troca o próprio PIN e sai da conta.
+
+- **Trocar o PIN** (`account:change-pin`): confere o PIN de agora, e o novo precisa ter 4 números e ser diferente. Errar o PIN
+  de agora conta nas mesmas tentativas do login (`LoginThrottle`, por nome de conta): cinco erros travam os dois por um minuto.
+  Ao trocar, **as sessões das outras janelas e aparelhos acabam** (só a deste token fica, com as abas que dividem o token): quem
+  trocou para tirar alguém de dentro da conta espera isso. Quem estava lá recebe `session:ended` e volta para a tela de entrar.
+- **Sair da conta** (`account:logout`): apaga a sessão (o token), derruba as outras abas do mesmo navegador (mesmo token) e
+  desconecta a janela. Os outros aparelhos continuam. Nada da conta se perde: entrando de novo com o nome e o PIN, volta tudo.
+- No máximo 10 pedidos de troca de PIN a cada 10 minutos por pessoa.
+
 ## Criar, editar e excluir
 
 - **Espaço:** o botão **+** no fim da barra de espaços. Qualquer pessoa pode criar; quem cria vira dono (todas as
@@ -583,8 +595,16 @@ Como o servidor visita endereços que estranhos escrevem, as defesas ficam em `s
   dimensões guardadas para o site reservar o espaço, e abrem ampliadas ao clique. Todo o resto é um **arquivo**: aparece como
   um cartão (ícone do tipo, nome e tamanho) com o botão de baixar. `.exe`, `.bat`, `.js` e outros que rodam no computador
   ganham o aviso "só abra se confiar"; `shared/src/files.ts` decide ícones e avisos.
-- **Segurança dos arquivos:** o que não é imagem NUNCA é servido para o navegador abrir (um `.html` ou `.svg` rodaria dentro do
-  site, com acesso à sessão de quem abrir). Sai sempre como `application/octet-stream`, `Content-Disposition: attachment`,
+- **Vídeo e áudio:** um arquivo `.mp4`, `.m4v`, `.mov` ou `.webm` toca na conversa (`<video>`), e `.mp3`, `.wav`, `.ogg`,
+  `.opus`, `.m4a` ou `.flac` também (`<audio>`), com o botão Baixar do lado. O site decide só pela extensão do nome
+  (`playableKind`, em `shared/src/media.ts`), e o **servidor confere o conteúdo** (`sniffMedia`, os primeiros 64 bytes) toda vez
+  que serve o arquivo: só o que tem cara de MP4/MOV/WebM/MP3/OGG/WAV/FLAC sai como mídia (`Content-Type` do formato e
+  `inline`, com `Accept-Ranges: bytes` e respostas `206` a `Range`, para pular no vídeo). Se o arquivo não toca, o cartão de
+  baixar toma o lugar. Nada muda no banco: o anexo segue sendo "um arquivo" (`application/octet-stream`), então vale também
+  para o que já foi enviado antes.
+- **Segurança dos arquivos:** o que não é imagem nem vídeo/áudio reconhecido pelo conteúdo NUNCA é servido para o navegador
+  abrir (um `.html` ou `.svg` rodaria dentro do site, com acesso à sessão de quem abrir). Sai sempre como
+  `application/octet-stream`, `Content-Disposition: attachment`,
   `nosniff` e `Content-Security-Policy: sandbox`, qualquer que seja a extensão ou o tipo que o navegador declarou. O nome é
   limpo (sem caminho, sem caracteres de controle nem os que invertem a direção do texto, usados para disfarçar um `.exe` de imagem) e a extensão original
   fica. Uma imagem de verdade continua sendo imagem mesmo com nome de outro tipo (`gato.gif` que é PNG vira `gato.png`).

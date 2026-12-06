@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06-2',
+    title: 'Vídeos e áudios na conversa',
+    items: [
+      {
+        title: 'Toque direto na mensagem',
+        text: 'Vídeos e áudios enviados agora tocam na própria conversa, sem precisar baixar, e dá para pular para qualquer ponto. O botão Baixar continua ali. Vale para vídeos MP4, WebM e MOV e áudios MP3, WAV, OGG, M4A e FLAC.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06',
     title: 'Apelido',
     items: [

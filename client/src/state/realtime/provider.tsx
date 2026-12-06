@@ -57,7 +57,7 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
 
   // Tudo aqui é estável (o `dispatch` e as referências), então as ações são criadas uma vez só.
   const ctx = useMemo<ActionContext>(
-    () => ({ dispatch, stateRef, socketRef, voiceRef, identityRef, lastTypingRef, previewsAskedRef }),
+    () => ({ dispatch, stateRef, socketRef, voiceRef, identityRef, lastTypingRef, previewsAskedRef, onSessionInvalidRef }),
     [dispatch],
   );
   const actions = useMemo(() => createActions(ctx), [ctx]);

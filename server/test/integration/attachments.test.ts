@@ -226,6 +226,95 @@ describe.skipIf(!hasTestDatabase)('anexos', () => {
       }
     });
 
+    describe('vídeo e áudio', () => {
+      // Só o começo de um arquivo de vídeo: o que importa para o servidor é o conteúdo que o identifica.
+      const fakeMp4 = (size: number) => {
+        const data = Buffer.alloc(size, 7);
+        Buffer.from([0, 0, 0, 0x20]).copy(data, 0);
+        data.write('ftypisom', 4, 'ascii');
+        return data;
+      };
+      const fakeMp3 = () => Buffer.concat([Buffer.from('ID3'), Buffer.alloc(200, 3)]);
+
+      async function published(name: string, data: Buffer) {
+        const { ana, geral } = await inGeral();
+        const file = await uploaded(ana, data, name);
+        ok(await ana.socket.emitWithAck('message:send', { channelId: geral.id, content: '', attachmentIds: [file.id] }));
+        return file;
+      }
+
+      it('o vídeo e o áudio saem como mídia, que o navegador toca, reconhecidos pelo conteúdo', async () => {
+        const video = await published('festa.mp4', fakeMp4(5000));
+        const res = await fetchFile(video.id);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('video/mp4');
+        expect(res.headers.get('content-disposition')).toMatch(/^inline;/);
+        expect(res.headers.get('accept-ranges')).toBe('bytes');
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(res.headers.get('content-security-policy')).toContain('sandbox');
+        expect(Buffer.from(await res.arrayBuffer()).equals(fakeMp4(5000))).toBe(true);
+
+        const audio = await published('musica.mp3', fakeMp3());
+        const heard = await fetchFile(audio.id);
+        expect(heard.headers.get('content-type')).toBe('audio/mpeg');
+        expect(heard.headers.get('content-disposition')).toMatch(/^inline;/);
+        // O anexo em si continua sendo "um arquivo" para o resto do app.
+        expect(video).toMatchObject({ contentType: 'application/octet-stream', width: null, height: null });
+      });
+
+      it('entrega só o pedaço pedido (para pular no vídeo) e recusa o que está fora do arquivo', async () => {
+        const data = fakeMp4(5000);
+        for (let i = 12; i < data.length; i++) data[i] = i % 251;
+        const video = await published('lance.mp4', data);
+        const url = `${server.url}/uploads/${video.id}`;
+
+        const middle = await fetch(url, { headers: { range: 'bytes=100-199' } });
+        expect(middle.status).toBe(206);
+        expect(middle.headers.get('content-range')).toBe('bytes 100-199/5000');
+        expect(middle.headers.get('content-length')).toBe('100');
+        expect(middle.headers.get('content-type')).toBe('video/mp4');
+        expect(Buffer.from(await middle.arrayBuffer()).equals(data.subarray(100, 200))).toBe(true);
+
+        const tail = await fetch(url, { headers: { range: 'bytes=4900-' } });
+        expect(tail.status).toBe(206);
+        expect(Buffer.from(await tail.arrayBuffer()).equals(data.subarray(4900))).toBe(true);
+
+        const outside = await fetch(url, { headers: { range: 'bytes=9000-9100' } });
+        expect(outside.status).toBe(416);
+        expect(outside.headers.get('content-range')).toBe('bytes */5000');
+        await outside.arrayBuffer();
+
+        const head = await fetch(url, { method: 'HEAD' });
+        expect(head.status).toBe(200);
+        expect(head.headers.get('content-length')).toBe('5000');
+      });
+
+      it('um arquivo com nome de vídeo mas outro conteúdo continua sendo só download', async () => {
+        const attacks: [string, Buffer][] = [
+          ['video.mp4', Buffer.from('<html><script>fetch("/x?"+localStorage.getItem("coreto.identity"))</script></html>')],
+          ['som.mp3', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
+          ['filme.webm', Buffer.from('MZ'.padEnd(200, '\0'))],
+        ];
+        for (const [name, data] of attacks) {
+          const file = await published(name, data);
+          const res = await fetch(`${server.url}/uploads/${file.id}`, { headers: { range: 'bytes=0-9' } });
+          expect(res.status).toBe(200);
+          expect(res.headers.get('content-type')).toBe('application/octet-stream');
+          expect(res.headers.get('content-disposition')).toMatch(/^attachment;/);
+          expect(res.headers.get('accept-ranges')).toBeNull();
+          await res.arrayBuffer();
+        }
+      });
+
+      it('o servidor decide pelo conteúdo, não pelo nome: um vídeo sem extensão também sai como mídia', async () => {
+        // Quem decide se tenta tocar na conversa é o site (pela extensão do nome); o servidor só confere o conteúdo.
+        const file = await published('sem-extensao', fakeMp4(3000));
+        const res = await fetchFile(file.id);
+        expect(res.headers.get('content-type')).toBe('video/mp4');
+        await res.arrayBuffer();
+      });
+    });
+
     it('uma imagem de verdade continua sendo imagem, mesmo com nome de outro tipo', async () => {
       const { ana } = await inGeral();
       const image = await uploaded(ana, fakePng(30, 20), 'documento.pdf');
