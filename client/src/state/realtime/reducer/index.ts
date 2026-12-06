@@ -69,6 +69,8 @@ function apply(state: RealtimeState, action: Action): RealtimeState {
       return session.presence(state, action);
     case 'user:avatar':
       return session.userAvatar(state, action);
+    case 'user:renamed':
+      return session.userRenamed(state, action);
     case 'member:joined':
       return session.memberJoined(state, action);
     case 'member:updated':

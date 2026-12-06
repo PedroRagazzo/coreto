@@ -7,6 +7,20 @@ import { loadScreenOptions } from './ScreenQualityFields';
 import { ScreenShareDialog } from './ScreenShareDialog';
 import { LiveBadge } from './StreamStage';
 
+/** Um aviso da chamada (microfone negado, alguém fechou o seu microfone ou tirou você...), até a pessoa fechar. */
+export function VoiceAlert() {
+  const { state, actions } = useRealtime();
+  if (!state.myVoice.error) return null;
+  return (
+    <div role="alert" className="flex items-start gap-2 border-t border-line bg-rail/40 px-3 py-2">
+      <p className="flex-1 text-xs text-dnd">{state.myVoice.error}</p>
+      <button type="button" aria-label="Fechar aviso" onClick={actions.dismissVoiceError} className="text-faint hover:text-fg">
+        <X size={14} />
+      </button>
+    </div>
+  );
+}
+
 /** Faixa acima do painel do usuário enquanto há uma chamada de voz ativa. */
 export function VoiceStatusBar() {
   const { state, actions } = useRealtime();
@@ -33,21 +47,12 @@ export function VoiceStatusBar() {
   }, []);
   const viewers = voice.channelId ? (state.voice[voice.channelId] ?? []).filter((p) => me !== undefined && p.watching.includes(me)).length : 0;
 
-  // Um aviso (microfone negado, falha ao compartilhar...) aparece acima da chamada, sem escondê-la.
-  const alert = voice.error && (
-    <div role="alert" className="flex items-start gap-2 border-t border-line bg-rail/40 px-3 py-2">
-      <p className="flex-1 text-xs text-dnd">{voice.error}</p>
-      <button type="button" aria-label="Fechar aviso" onClick={actions.dismissVoiceError} className="text-faint hover:text-fg">
-        <X size={14} />
-      </button>
-    </div>
-  );
-
-  if (!voice.channelId && !voice.connecting) return alert || null;
+  // O aviso aparece acima da chamada, sem escondê-la.
+  if (!voice.channelId && !voice.connecting) return <VoiceAlert />;
 
   return (
     <>
-      {alert}
+      <VoiceAlert />
       <div className="border-t border-line px-3 py-3">
         <div className="min-w-0">
           <p className={`text-sm font-semibold ${voice.connecting ? 'text-idle' : 'text-online'}`}>

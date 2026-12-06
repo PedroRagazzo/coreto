@@ -1,8 +1,8 @@
 import type { DirectConversation, Id, MentionCount, PresenceStatus, UnreadCount } from '../../../shared/src/models.js';
-import type { RateLimits } from '../rate-limit.js';
+import { TOO_FAST, type RateLimits } from '../rate-limit.js';
 import type { Store } from '../store.js';
 import { otherParticipant } from './direct.js';
-import { messageTarget } from './guards.js';
+import { isFunction, messageTarget, storageError } from './guards.js';
 import { rooms, type AppSocket, type IO } from './types.js';
 
 /** Conexões abertas por usuário: várias abas contam como uma presença só. */
@@ -21,6 +21,7 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
   const ready = (directs: DirectConversation[], mentions: MentionCount[], unread: UnreadCount[]) =>
     socket.emit('session:ready', {
       user,
+      accountName: store.accountNameOf(userId) ?? user.displayName,
       spaces: store.spacesForUser(userId),
       directs,
       directUsers: directs
@@ -54,6 +55,22 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
     if (target) store.markRead(userId, target.id).catch((err: unknown) => console.error('[read:mark]', err));
   });
 
+  // O apelido: o nome que os outros veem. O nome da conta (o de entrar) não muda.
+  socket.on('account:rename', async (req, ack) => {
+    if (!isFunction(ack)) return;
+    if (typeof req?.name !== 'string') return ack({ ok: false, error: 'Digite um nome.' });
+    if (!limits.rename.take(userId)) return ack(TOO_FAST);
+    let result;
+    try {
+      result = await store.setNickname(userId, req.name);
+    } catch (err) {
+      return ack(storageError('account:rename', err));
+    }
+    if (!result.ok) return ack(result);
+    announceRename(io, store, userId);
+    ack({ ok: true, data: { displayName: result.displayName } });
+  });
+
   socket.on('presence:set', (status) => {
     if (!limits.presence.take(userId)) return;
     if (status === 'online' || status === 'idle' || status === 'dnd') setStatus(io, store, userId, status);
@@ -85,6 +102,13 @@ function audienceOf(store: Store, userId: Id): string[] {
     ...store.spacesForUser(userId).map((space) => rooms.space(space.id)),
     ...store.directsFor(userId).map((c) => rooms.user(otherParticipant(c, userId))),
   ];
+}
+
+/** O apelido mudou: avisa quem divide um espaço, quem conversa com a pessoa e as outras abas dela. */
+function announceRename(io: IO, store: Store, userId: Id): void {
+  const displayName = store.users.get(userId)?.displayName;
+  if (displayName === undefined) return;
+  io.to([...audienceOf(store, userId), rooms.user(userId)]).emit('user:renamed', { userId, displayName });
 }
 
 /** A foto de perfil mudou: avisa também as outras abas da própria pessoa. */

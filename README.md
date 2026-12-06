@@ -424,6 +424,21 @@ A foto fica no banco (tabela `Avatar`), então entra no backup diário, e é apa
   O id muda a cada troca, então o navegador pode guardar a imagem para sempre.
 - Evento `user:updated` para quem divide um espaço ou uma conversa com a pessoa.
 
+## Apelido
+
+Em Configurações, Perfil, cada pessoa pode ter um apelido: o nome que os outros veem no lugar do nome da conta. O nome da
+conta (o de entrar) e o PIN não mudam. Vazio, ou igualzinho ao nome da conta, tira o apelido.
+
+- A coluna `User.nickname` guarda o apelido; `User.displayName` segue sendo o nome da conta, como foi digitado ao criá-la.
+  O servidor mantém na memória os dois: o `User` que vai aos clientes traz o apelido (quando há) em `displayName`, e o nome da
+  conta fica no `Store` (`accountNameOf`), que a pessoa recebe em `session:ready.accountName`.
+- O **administrador geral** (`SUPER_ADMIN_NAMES`) e a existência de uma conta valem pelo nome da conta, nunca pelo apelido:
+  trocar o próprio apelido não tira o poder de ninguém, e ficar com o nome de um administrador não dá poder nenhum.
+- Ninguém pode ficar com o nome da conta de outra pessoa (nem do robô) nem com o apelido dela, e uma conta nova não pode nascer
+  com o apelido de alguém. Maiúsculas, acentos e espaços não contam na comparação.
+- Evento `account:rename` (pedido, com resposta) e `user:renamed` para quem divide um espaço ou uma conversa com a pessoa e
+  para as outras abas dela. No máximo 5 trocas a cada 10 minutos.
+
 ## Criar, editar e excluir
 
 - **Espaço:** o botão **+** no fim da barra de espaços. Qualquer pessoa pode criar; quem cria vira dono (todas as
@@ -624,6 +639,10 @@ guardado no aparelho (`localStorage`), porque o microfone do notebook não é o 
 - **Volume por pessoa:** botão direito em alguém da sua chamada (na barra lateral ou no mosaico) abre o volume só seu,
   de 0 a 200%, e "Silenciar para mim". Fica guardado por pessoa neste aparelho. A voz recebida passa por um ganho próprio
   antes de tocar, o que permite passar de 100%.
+- **Mutar e tirar da chamada:** no mesmo menu, qualquer pessoa da chamada pode **Mutar para todos** (fecha o microfone de
+  quem o esqueceu aberto; a pessoa abre de novo quando quiser) ou **Tirar da chamada** (ela pode entrar de novo). O aviso diz
+  quem fez. O servidor só aceita de quem está na mesma chamada (nunca no robô de música nem em quem está com máscara), com
+  limite de 10 por minuto. Quem fecha o microfone é o próprio aparelho da pessoa, porque a voz vai direto entre os navegadores.
 - **Qualidade da voz:** a voz entre pessoas vai em Opus mono a **64 kbps** com correção de perda (FEC) e sem DTX
   (`withVoiceOpus`, em `shared/src/opus-sdp.ts`, aplicado ao SDP de toda oferta e resposta; o padrão do navegador é 32 kbps, que
   deixa a voz com cara de "lata"). O bot de música segue em estéreo a 128 kbps. Mais que 64 kbps quase não melhora a fala, e na

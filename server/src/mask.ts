@@ -87,7 +87,7 @@ const ALWAYS_HIDDEN = new Set([
  */
 export function reachesMasked(event: string, payload: unknown, viewerId: Id): boolean {
   const data = (payload ?? {}) as { userId?: unknown; authorId?: unknown; count?: unknown };
-  if (event === 'presence:update' || event === 'user:updated') return data.userId === viewerId;
+  if (event === 'presence:update' || event === 'user:updated' || event === 'user:renamed') return data.userId === viewerId;
   if (event === 'message:new' || event === 'message:updated') return data.authorId === viewerId;
   if (event === 'mentions:update') return data.count === 0;
   return !ALWAYS_HIDDEN.has(event);

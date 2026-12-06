@@ -23,7 +23,8 @@ const iso = (date: Date | null): string | null => date?.toISOString() ?? null;
 
 export const toUser = (row: Db.User): User => ({
   id: row.id,
-  displayName: row.displayName,
+  // O que os outros veem: o apelido, quando há. O nome da conta (o de entrar) fica no `Store`.
+  displayName: row.nickname ?? row.displayName,
   avatarColor: row.avatarColor,
   // A foto fica em outra tabela: quem carrega as contas preenche (ver store.ts).
   avatarId: null,

@@ -142,6 +142,17 @@ export function createMessageActions(ctx: ActionContext, loadHistory: (channelId
       return saveAvatar(identityRef.current.token, file);
     },
 
+    async setNickname(name) {
+      const socket = socketRef.current;
+      if (!socket) return 'Sem conexão com o servidor.';
+      try {
+        const res = await socket.timeout(10_000).emitWithAck('account:rename', { name });
+        return res.ok ? null : res.error;
+      } catch {
+        return 'O servidor não respondeu. Tente de novo.';
+      }
+    },
+
     notifyTyping(channelId) {
       const now = Date.now();
       const last = lastTypingRef.current;

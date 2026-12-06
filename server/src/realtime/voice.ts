@@ -273,6 +273,38 @@ export function registerVoice(io: IO, socket: AppSocket, store: Store, ice: IceC
     broadcastRoster(io, store, session.spaceId, session.channelId);
   });
 
+  // Qualquer pessoa da chamada pode fechar o microfone de outra (esquecido aberto) ou tirá-la da chamada. Não é castigo: quem
+  // foi mutado abre o microfone quando quiser, e quem foi tirado pode entrar de novo. O aviso sempre diz quem fez.
+  /** A pessoa da minha chamada em quem posso mexer e o meu nome para o aviso, ou o motivo da recusa. */
+  const someoneElse = (targetId: unknown): { target: VoiceSession; myName: string } | { ok: false; error: string } => {
+    if (!limits.voiceModerate.take(userId)) return TOO_FAST;
+    const me = mySession();
+    const target = typeof targetId === 'string' ? store.voice.get(targetId) : undefined;
+    // Quem está com a máscara não vê ninguém e ninguém o vê: a resposta é a mesma de quem não está na sala.
+    if (!me || me.hidden || !target || target.hidden || target.userId === userId || target.channelId !== me.channelId) {
+      return { ok: false, error: 'Essa pessoa não está na sua chamada.' };
+    }
+    if (store.users.get(target.userId)?.isBot) return { ok: false, error: 'O robô é controlado pelo painel de música.' };
+    return { target, myName: store.member(me.spaceId, userId)?.nickname ?? store.users.get(userId)?.displayName ?? 'Alguém' };
+  };
+
+  socket.on('voice:mute-other', (req, ack) => {
+    if (!isFunction(ack)) return;
+    const found = someoneElse(req?.userId);
+    if ('error' in found) return ack(found);
+    // O áudio vai direto entre os navegadores: quem fecha o microfone é o aparelho da pessoa, que depois avisa a sala.
+    if (!found.target.muted) io.to(found.target.socketId).emit('voice:force-mute', { reason: `${found.myName} fechou o seu microfone.` });
+    ack({ ok: true, data: null });
+  });
+
+  socket.on('voice:remove-other', (req, ack) => {
+    if (!isFunction(ack)) return;
+    const found = someoneElse(req?.userId);
+    if ('error' in found) return ack(found);
+    endSession(found.target, `${found.myName} tirou você da chamada.`);
+    ack({ ok: true, data: null });
+  });
+
   // Repasse de sinalização: apenas entre participantes da mesma sala.
   socket.on('voice:signal', (req) => {
     if (!limits.voiceSignal.take(userId)) return;

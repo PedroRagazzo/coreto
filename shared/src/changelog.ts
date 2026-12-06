@@ -22,6 +22,26 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06',
+    title: 'Apelido',
+    items: [
+      {
+        title: 'Apareça com o nome que quiser',
+        text: 'Em Configurações, Perfil, escolha um apelido: é o nome que todo mundo passa a ver, nas mensagens, na lista de pessoas e na chamada. Você continua entrando com o mesmo nome e o mesmo PIN, e dá para voltar ao nome de antes quando quiser.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-04-2',
+    title: 'Mutar e tirar da chamada',
+    items: [
+      {
+        title: 'Alguém esqueceu o microfone aberto?',
+        text: 'Na chamada, clique com o botão direito na pessoa (no celular, segure o dedo) e escolha Mutar para todos ou Tirar da chamada. Qualquer um da chamada pode, o aviso diz quem foi, e dá para abrir o microfone ou voltar quando quiser.',
+      },
+    ],
+  },
+  {
     id: '2026-12-04',
     title: 'Foto de perfil',
     items: [

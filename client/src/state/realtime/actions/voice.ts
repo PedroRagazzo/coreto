@@ -101,6 +101,12 @@ export function createVoiceActions(ctx: ActionContext) {
     return joined;
   };
 
+  /** Mexe em outra pessoa da chamada; a recusa do servidor vira aviso acima da chamada. */
+  const onSomeoneElse = (event: 'voice:mute-other' | 'voice:remove-other', userId: Id) =>
+    void ask(ctx, (s) => s.timeout(10_000).emitWithAck(event, { userId })).then((error) => {
+      if (error) dispatch({ type: 'voice:self', patch: { error } });
+    });
+
   return {
     joinVoice(channelId) {
       void joinVoice(channelId);
@@ -271,6 +277,14 @@ export function createVoiceActions(ctx: ActionContext) {
       voiceRef.current?.setMuted(muted);
       dispatch({ type: 'voice:self', patch: { muted, deafened } });
       emitVoiceState(muted, deafened);
+    },
+
+    muteParticipant(userId) {
+      onSomeoneElse('voice:mute-other', userId);
+    },
+
+    removeParticipant(userId) {
+      onSomeoneElse('voice:remove-other', userId);
     },
 
     dismissResumeScreen() {

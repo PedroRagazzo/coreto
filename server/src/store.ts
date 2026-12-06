@@ -154,6 +154,12 @@ export class Store {
   private readonly roles = new Map<Id, Role>();
   private readonly members = new Map<string, Member>();
 
+  /**
+   * O nome de cada conta, o de entrar, como foi digitado ao criá-la. O `User.displayName` é o que os outros veem (o apelido,
+   * quando há): é por este que se entra e se reconhece o administrador geral.
+   */
+  private readonly accountNames = new Map<Id, string>();
+
   /** Nomes de login (normalizados) com poder total em todos os espaços; vêm de SUPER_ADMIN_NAMES. */
   private superAdminKeys = new Set<string>();
 
@@ -173,7 +179,7 @@ export class Store {
       db.directConversation.findMany(),
     ]);
     for (const row of users) {
-      store.users.set(row.id, toUser(row));
+      store.track(row);
       if (row.maskedSince && row.maskedUntil) store.masks.set(row.id, { since: row.maskedSince, until: row.maskedUntil });
     }
     for (const { id, userId } of avatars) {
@@ -219,11 +225,62 @@ export class Store {
     return this.masks.get(viewerId) && user.id !== viewerId ? { ...user, status: 'offline' } : user;
   }
 
-  /** Se já existe uma conta com esse nome (maiúsculas, acentos e espaços não importam). */
+  /** Guarda a conta na memória: o que os outros veem (`users`) e o nome da conta, que é outra coisa quando há apelido. */
+  private track(row: Parameters<typeof toUser>[0]): User {
+    const user = toUser(row);
+    this.users.set(user.id, user);
+    this.accountNames.set(user.id, row.displayName);
+    return user;
+  }
+
+  /** O nome da conta, o de entrar, sem o apelido. */
+  accountNameOf(userId: Id): string | null {
+    return this.accountNames.get(userId) ?? null;
+  }
+
+  /** Se já existe uma conta com esse nome para entrar (maiúsculas, acentos e espaços não importam). O apelido não conta. */
   accountExists(name: string): boolean {
     const key = loginKey(name);
-    for (const user of this.users.values()) if (loginKey(user.displayName) === key) return true;
+    for (const accountName of this.accountNames.values()) if (loginKey(accountName) === key) return true;
     return false;
+  }
+
+  /** Se alguém (que não seja `exceptId`) aparece com esse nome: pelo apelido, ou pelo nome da conta quando não tem apelido. */
+  private shownAs(name: string, exceptId?: Id): boolean {
+    const key = loginKey(name);
+    for (const user of this.users.values()) if (user.id !== exceptId && loginKey(user.displayName) === key) return true;
+    return false;
+  }
+
+  /** Se alguém usa esse nome como apelido (e não como nome da conta). */
+  private nicknameInUse(name: string): boolean {
+    const key = loginKey(name);
+    for (const user of this.users.values()) {
+      if (user.displayName !== this.accountNames.get(user.id) && loginKey(user.displayName) === key) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Troca (ou tira, com um nome vazio ou igualzinho ao da conta) o apelido. Fica de fora o nome de outra conta, mesmo de quem
+   * tem apelido (o nome de entrar de ninguém serve para se passar por ele), e o apelido de outra pessoa.
+   * Devolve o nome que ficou à mostra, ou o motivo de não ter dado.
+   */
+  async setNickname(userId: Id, raw: string): Promise<{ ok: true; displayName: string } | { ok: false; error: string }> {
+    const user = this.users.get(userId);
+    const accountName = this.accountNames.get(userId);
+    if (!user || accountName === undefined) return { ok: false, error: 'Essa conta não existe mais.' };
+    const wanted = normalizeDisplayName(raw);
+    // Sem apelido: aparece o nome da conta, com as letras de quando ela foi criada.
+    const nickname = wanted === '' || wanted === accountName ? null : wanted;
+    const shown = nickname ?? accountName;
+    if (this.accountExists(shown) && loginKey(shown) !== loginKey(accountName)) {
+      return { ok: false, error: 'Esse nome é de outra pessoa. Escolha outro.' };
+    }
+    if (this.shownAs(shown, userId)) return { ok: false, error: 'Outra pessoa já usa esse nome. Escolha outro.' };
+    await this.db.user.update({ where: { id: userId }, data: { nickname } });
+    user.displayName = shown;
+    return { ok: true, displayName: shown };
   }
 
   /**
@@ -235,9 +292,7 @@ export class Store {
     const row =
       (await this.db.user.findUnique({ where: { loginName } })) ??
       (await this.db.user.create({ data: { displayName: name, loginName, avatarColor, isBot: true } }));
-    const user = toUser(row);
-    this.users.set(user.id, user);
-    return user;
+    return this.track(row);
   }
 
   /**
@@ -253,8 +308,11 @@ export class Store {
       if (!existing.pinHash) return { status: 'reserved_name' };
       if (!(await verifyPin(pin, existing.pinHash))) return { status: 'wrong_pin' };
       await this.db.session.create({ data: { tokenHash: hashToken(token), userId: existing.id } });
-      return { status: 'ok', user: this.users.get(existing.id) ?? toUser(existing), token, created: false };
+      return { status: 'ok', user: this.users.get(existing.id) ?? this.track(existing), token, created: false };
     }
+
+    // O nome de uma conta nova não pode ser o apelido de alguém: dois nomes iguais na lista de pessoas.
+    if (this.nicknameInUse(name)) return { status: 'reserved_name' };
 
     try {
       const row = await this.db.user.create({
@@ -266,9 +324,7 @@ export class Store {
           sessions: { create: { tokenHash: hashToken(token) } },
         },
       });
-      const user = toUser(row);
-      this.users.set(user.id, user);
-      return { status: 'ok', user, token, created: true };
+      return { status: 'ok', user: this.track(row), token, created: true };
     } catch (err) {
       // Duas pessoas criando o mesmo nome ao mesmo tempo: quem perdeu tenta entrar na conta criada.
       if ((err as { code?: string }).code === 'P2002') return this.login(name, pin);
@@ -345,8 +401,9 @@ export class Store {
    * ser o dono. Vale pelo nome da conta, então a conta precisa existir e ter PIN.
    */
   isSuperAdmin(userId: Id): boolean {
-    const user = this.users.get(userId);
-    return user !== undefined && this.superAdminKeys.has(loginKey(user.displayName));
+    // Pelo nome da conta, nunca pelo apelido: senão ficar com o nome de um administrador (ou trocar o próprio) mudaria quem manda.
+    const accountName = this.accountNames.get(userId);
+    return accountName !== undefined && this.superAdminKeys.has(loginKey(accountName));
   }
 
   permissionsFor(userId: Id, channel: Channel): number {
@@ -464,6 +521,7 @@ export class Store {
       this.db.user.delete({ where: { id: userId } }),
     ]);
     this.users.delete(userId);
+    this.accountNames.delete(userId);
     this.voice.delete(userId);
     this.masks.delete(userId);
     for (const [id, space] of this.spaces) if (space.ownerId === userId) this.spaces.set(id, { ...space, ownerId: heirId });

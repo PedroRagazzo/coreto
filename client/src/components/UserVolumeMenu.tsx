@@ -1,9 +1,10 @@
 import type { Id } from '@shared/models';
-import { Volume2, VolumeX } from 'lucide-react';
+import { MicOff, PhoneOff, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DEFAULT_USER_VOLUME, USER_VOLUME_MAX, type UserVolume } from '../lib/settings';
 import type { PressPoint } from '../lib/useLongPress';
+import { useRealtime } from '../state/realtime';
 import { useSettings } from '../state/settings';
 
 interface Target {
@@ -15,7 +16,8 @@ interface Target {
 
 /**
  * Menu do botão direito numa pessoa da chamada: volume só seu (0 a 200%) e
- * "Silenciar para mim", como no Discord. Fica guardado neste aparelho.
+ * "Silenciar para mim", como no Discord (ficam guardados neste aparelho); e, para
+ * a chamada toda, fechar o microfone dela ou tirá-la da chamada.
  */
 export function useUserVolumeMenu() {
   const [target, setTarget] = useState<Target | null>(null);
@@ -28,12 +30,20 @@ export function useUserVolumeMenu() {
 }
 
 const MENU_WIDTH = 240;
-const MENU_HEIGHT = 140;
+const MENU_HEIGHT = 230;
 
 function UserVolumeMenu({ target, onClose }: { target: Target; onClose: () => void }) {
   const { settings, update } = useSettings();
   const ref = useRef<HTMLDivElement>(null);
   const current = settings.voice.userVolumes[target.userId] ?? DEFAULT_USER_VOLUME;
+  const { state, actions } = useRealtime();
+  // Só em quem está na sua chamada agora; o robô de música tem o painel dele.
+  const room = state.myVoice.channelId ? (state.voice[state.myVoice.channelId] ?? []) : [];
+  const participant = state.users[target.userId]?.isBot ? undefined : room.find((p) => p.userId === target.userId);
+  const act = (action: (userId: Id) => void) => () => {
+    action(target.userId);
+    onClose();
+  };
 
   // O dono recria `onClose` a cada renderização (e numa chamada ele renderiza o tempo todo): se o efeito dependesse dela,
   // refaria tudo e devolveria o foco ao controle de volume a cada vez.
@@ -122,6 +132,29 @@ function UserVolumeMenu({ target, onClose }: { target: Target; onClose: () => vo
         >
           Redefinir volume
         </button>
+      )}
+      {participant && (
+        <div className="mt-2 border-t border-line pt-2">
+          <button
+            type="button"
+            disabled={participant.muted}
+            title={participant.muted ? 'O microfone já está fechado' : 'Fecha o microfone; dá para abrir de novo'}
+            onClick={act(actions.muteParticipant)}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MicOff size={16} />
+            Mutar para todos
+          </button>
+          <button
+            type="button"
+            title="Desconecta da chamada; dá para entrar de novo"
+            onClick={act(actions.removeParticipant)}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-dnd hover:bg-hover"
+          >
+            <PhoneOff size={16} />
+            Tirar da chamada
+          </button>
+        </div>
       )}
     </div>,
     document.body,

@@ -44,6 +44,7 @@ export type Action =
   | {
       type: 'session';
       user: User;
+      accountName: string;
       spaces: Space[];
       directs: DirectConversation[];
       directUsers: User[];
@@ -94,6 +95,7 @@ export type Action =
   | { type: 'typing'; channelId: Id; userId: Id; until: number }
   | { type: 'presence'; userId: Id; status: PresenceStatus }
   | { type: 'user:avatar'; userId: Id; avatarId: Id | null }
+  | { type: 'user:renamed'; userId: Id; displayName: string }
   | { type: 'member:joined'; member: Member; user: User }
   | { type: 'member:updated'; member: Member }
   | { type: 'voice:update'; channelId: Id; participants: VoiceParticipant[] }
@@ -175,6 +177,8 @@ export interface RealtimeActions {
   uploadFile(file: File, onProgress: (fraction: number) => void): UploadHandle;
   /** Troca a sua foto de perfil, ou a tira com `null`. Devolve o que deu errado, ou `null`. */
   setAvatar(file: File | null): Promise<string | null>;
+  /** Troca o apelido (vazio tira). Devolve o motivo de não ter dado, ou `null`. */
+  setNickname(name: string): Promise<string | null>;
   /** Busca a página anterior à mensagem mais antiga carregada. */
   loadOlder(targetId: Id): void;
   /** Edita uma mensagem sua. Resolve com erro ou `null`. */
@@ -225,6 +229,10 @@ export interface RealtimeActions {
   leaveVoice(): void;
   toggleMute(): void;
   toggleDeafen(): void;
+  /** Fecha o microfone de outra pessoa da sua chamada. */
+  muteParticipant(userId: Id): void;
+  /** Tira outra pessoa da sua chamada. */
+  removeParticipant(userId: Id): void;
   dismissVoiceError(): void;
   /** Some o botão de retomar a transmissão que caiu com a conexão. */
   dismissResumeScreen(): void;

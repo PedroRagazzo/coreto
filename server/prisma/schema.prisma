@@ -22,7 +22,10 @@ enum OverwriteTarget {
 
 model User {
   id            String               @id @default(uuid())
+  /// O nome da conta, como foi digitado ao criá-la. Quem aparece para os outros é o `nickname`, quando há.
   displayName   String               @db.VarChar(32)
+  /// Apelido: aparece no lugar do nome da conta, que continua sendo o de entrar (`loginName`). Nulo = sem apelido.
+  nickname      String?              @db.VarChar(32)
   /// Nome em minúsculas usado no login; único. Nulo nas contas de antes do PIN.
   loginName     String?              @unique @db.VarChar(32)
   /// "sal:hash" (scrypt, hex) do PIN de 4 dígitos. Nulo = ninguém entra por nome e PIN (robôs, contas antigas).

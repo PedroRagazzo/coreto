@@ -27,6 +27,7 @@ export function session(state: RealtimeState, action: ActionOf<'session'>): Real
     connection: 'ready',
     connectionError: null,
     me: action.user,
+    accountName: action.accountName,
     superAdmin: action.superAdmin,
     masks: masksById(action.masks),
     spaces: action.spaces,
@@ -250,6 +251,18 @@ export function userAvatar(state: RealtimeState, action: ActionOf<'user:avatar'>
   const user = state.users[action.userId];
   if (!user) return state;
   const updated = { ...user, avatarId: action.avatarId };
+  return {
+    ...state,
+    users: { ...state.users, [action.userId]: updated },
+    me: state.me?.id === action.userId ? updated : state.me,
+  };
+}
+
+/** Alguém trocou o apelido (ou o tirou). */
+export function userRenamed(state: RealtimeState, action: ActionOf<'user:renamed'>): RealtimeState {
+  const user = state.users[action.userId];
+  if (!user) return state;
+  const updated = { ...user, displayName: action.displayName };
   return {
     ...state,
     users: { ...state.users, [action.userId]: updated },

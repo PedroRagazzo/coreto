@@ -97,10 +97,14 @@ export function createRateLimits() {
     createSpace: limiter([5, 10 * MINUTE]),
     /** Trocar ou tirar a foto de perfil: cada troca grava no banco e avisa todo mundo. */
     avatar: limiter([10, 10 * MINUTE]),
+    /** Trocar o apelido: cada troca grava no banco e avisa todo mundo. */
+    rename: limiter([5, 10 * MINUTE]),
     openDirect: limiter([30, MINUTE]),
     voiceJoin: limiter([10, 30 * SECOND]),
     /** Mutar, câmera, começar a transmitir e assistir: cada um avisa a sala inteira. */
     voiceState: limiter([40, 10 * SECOND]),
+    /** Mutar ou tirar outra pessoa da chamada. */
+    voiceModerate: limiter([10, MINUTE]),
     /** Repasse de SDP e candidatos ICE: uma chamada cheia manda algumas centenas ao entrar. */
     voiceSignal: limiter([600, 10 * SECOND]),
     sfuToken: limiter([10, MINUTE]),

@@ -52,6 +52,8 @@ export interface RealtimeState {
   connection: 'connecting' | 'ready' | 'disconnected';
   connectionError: string | null;
   me: User | null;
+  /** O nome da conta, o de entrar. O `me.displayName` é o apelido, quando há. */
+  accountName: string;
   /** É administrador geral: pode excluir contas. */
   superAdmin: boolean;
   /** As máscaras de conta em vigor, por pessoa; só o administrador geral recebe. */
@@ -136,6 +138,7 @@ export const initialState: RealtimeState = {
   connection: 'connecting',
   connectionError: null,
   me: null,
+  accountName: '',
   superAdmin: false,
   masks: {},
   spaces: [],

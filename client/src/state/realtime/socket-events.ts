@@ -153,8 +153,8 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   window.addEventListener('pagehide', saveCallForReload);
 
   socket.on('unread:bump', ({ channelId, spaceId }) => dispatch({ type: 'unread:bump', channelId, spaceId }));
-  socket.on('session:ready', ({ user, spaces, directs, directUsers, mentions, unread, superAdmin, masks }) => {
-    dispatch({ type: 'session', user, spaces, directs, directUsers, mentions, unread, superAdmin, masks });
+  socket.on('session:ready', ({ user, accountName, spaces, directs, directUsers, mentions, unread, superAdmin, masks }) => {
+    dispatch({ type: 'session', user, accountName, spaces, directs, directUsers, mentions, unread, superAdmin, masks });
     recordBack();
     // Na primeira conexão abre o primeiro espaço; nas reconexões, reabre o atual.
     // Ao recarregar no meio de uma chamada, abre o espaço dela.
@@ -234,10 +234,19 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   });
   socket.on('presence:update', ({ userId, status }) => dispatch({ type: 'presence', userId, status }));
   socket.on('user:updated', ({ userId, avatarId }) => dispatch({ type: 'user:avatar', userId, avatarId }));
+  socket.on('user:renamed', ({ userId, displayName }) => dispatch({ type: 'user:renamed', userId, displayName }));
   socket.on('member:joined', ({ member, user }) => dispatch({ type: 'member:joined', member, user }));
   socket.on('member:updated', ({ member }) => dispatch({ type: 'member:updated', member }));
   socket.on('voice:update', ({ channelId, participants }) => dispatch({ type: 'voice:update', channelId, participants }));
   socket.on('music:state', (musicState) => dispatch({ type: 'music:state', state: musicState }));
+  // Alguém da chamada pediu para fechar o seu microfone: fecha aqui e conta à sala. Abrir de novo é só clicar.
+  socket.on('voice:force-mute', ({ reason }) => {
+    const { myVoice } = stateRef.current;
+    if (!myVoice.channelId || myVoice.muted) return;
+    voice.setMuted(true);
+    dispatch({ type: 'voice:self', patch: { muted: true, error: reason } });
+    socket.emit('voice:state', { muted: true, deafened: myVoice.deafened });
+  });
   socket.on('voice:ended', ({ reason }) => {
     voice.teardown();
     dispatch({ type: 'voice:self', patch: { ...IDLE_VOICE, error: reason } });

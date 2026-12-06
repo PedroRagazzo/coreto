@@ -318,6 +318,12 @@ export interface ClientToServerEvents {
    * Responde com as máscaras em vigor. Ver shared/src/mask.ts.
    */
   'account:mask': (req: { userId: Id; until: string | null }, ack: (res: Ack<AccountMask[]>) => void) => void;
+  /**
+   * Troca o apelido: o nome que todo mundo vê no lugar do nome da conta, que continua sendo o de entrar. Vazio (ou o
+   * próprio nome da conta, igualzinho) tira o apelido. Não vale o nome de outra conta nem o apelido de outra pessoa.
+   * Responde com o nome que ficou à mostra.
+   */
+  'account:rename': (req: { name: string }, ack: (res: Ack<{ displayName: string }>) => void) => void;
   'typing:start': (req: { channelId: Id }) => void;
   /** O usuário viu o canal: zera as menções dele ali. */
   'mentions:ack': (req: { channelId: Id }) => void;
@@ -330,6 +336,10 @@ export interface ClientToServerEvents {
   /** Liga ou desliga a câmera na sala em que está; ligar exige STREAM. */
   'voice:video': (req: { enabled: boolean }, ack: (res: Ack<null>) => void) => void;
   'voice:signal': (req: { to: Id; signal: SignalPayload }) => void;
+  /** Fecha o microfone de outra pessoa da sua chamada (ela abre de novo quando quiser). */
+  'voice:mute-other': (req: { userId: Id }, ack: (res: Ack<null>) => void) => void;
+  /** Tira outra pessoa da sua chamada (ela pode entrar de novo). */
+  'voice:remove-other': (req: { userId: Id }, ack: (res: Ack<null>) => void) => void;
   /** Começa a compartilhar a tela na sala em que está; exige STREAM. `title` é o que está sendo compartilhado. */
   'stream:start': (req: { title: string }, ack: (res: Ack<null>) => void) => void;
   'stream:stop': () => void;
@@ -364,6 +374,8 @@ export interface ServerToClientEvents {
     mentions: MentionCount[];
     /** Mensagens não lidas por canal e conversa (de todos os espaços); o que não está na lista tem zero. */
     unread: UnreadCount[];
+    /** O nome da conta, o de entrar (o `user.displayName` é o apelido, quando há). */
+    accountName: string;
     /** É administrador geral (pode excluir contas). */
     superAdmin: boolean;
     /** As máscaras de conta em vigor; vazia para quem não é administrador geral. */
@@ -405,6 +417,8 @@ export interface ServerToClientEvents {
   'presence:update': (payload: { userId: Id; status: PresenceStatus }) => void;
   /** Alguém trocou ou tirou a foto de perfil (`avatarId` nulo = sem foto). */
   'user:updated': (payload: { userId: Id; avatarId: Id | null }) => void;
+  /** Alguém trocou o apelido (ou o tirou, e voltou o nome da conta): é o nome que passa a aparecer. */
+  'user:renamed': (payload: { userId: Id; displayName: string }) => void;
   'member:joined': (payload: { member: Member; user: User }) => void;
   /** A etiqueta de um membro mudou. */
   'member:updated': (payload: { member: Member }) => void;
@@ -414,6 +428,8 @@ export interface ServerToClientEvents {
   'voice:peer-left': (payload: { userId: Id }) => void;
   'voice:signal': (payload: { from: Id; signal: SignalPayload }) => void;
   'voice:ended': (payload: { reason: string }) => void;
+  /** Alguém da chamada pediu para o seu microfone fechar: quem fecha é o próprio aparelho. */
+  'voice:force-mute': (payload: { reason: string }) => void;
   /** O estado do bot de música na sala em que você está; `null` quando ele saiu da chamada. */
   'music:state': (state: MusicState | null) => void;
 }
