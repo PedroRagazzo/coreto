@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06-3',
+    title: 'Som da transmissão no fone certo e chamada mais firme',
+    items: [
+      {
+        title: 'O som da transmissão sai onde você escolheu',
+        text: 'Se você escolheu um fone ou caixa de som nas configurações de voz, o som das transmissões que você assiste agora sai por ele também (antes saía pela saída padrão do computador).',
+      },
+      {
+        title: 'A chamada volta mais rápido quando a internet oscila',
+        text: 'Ao trocar de Wi-Fi para o 4G, ou numa queda curta, a conexão com cada pessoa passa a ser refeita em poucos segundos, e tenta de novo se a primeira vez não der certo. Se o servidor demorar a responder ao entrar na chamada, aparece um aviso em vez de ficar conectando para sempre.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06-2',
     title: 'Vídeos e áudios na conversa',
     items: [

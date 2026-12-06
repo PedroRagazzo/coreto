@@ -18,6 +18,12 @@ interface Graph {
   close: () => void;
 }
 
+/** Manda o som para a saída escolhida (onde o navegador deixa escolher; senão fica na padrão do sistema). */
+function routeToOutput(context: AudioContext, deviceId: string | null): void {
+  const sink = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+  void sink.setSinkId?.(deviceId ?? '').catch(() => {});
+}
+
 /** Fonte → nivelador → volume → limitador suave → saída: o som sobe sem estourar. */
 function buildGraph(): Graph {
   const context = new AudioContext({ latencyHint: 'interactive' });
@@ -63,15 +69,24 @@ function buildGraph(): Graph {
  * para um nível confortável, e quanto mais alto o volume, mais alto esse nível), com um limitador no fim para não estourar.
  * `enabled` falso (a sua própria tela, por exemplo) não toca nada.
  */
-export function useBoostedAudio(stream: MediaStream | null, enabled: boolean, volume: number, silent: boolean, hasAudio: boolean): void {
+export function useBoostedAudio(
+  stream: MediaStream | null,
+  enabled: boolean,
+  volume: number,
+  silent: boolean,
+  hasAudio: boolean,
+  /** A saída de áudio escolhida nas configurações (`null` = a padrão do sistema), a mesma da voz. */
+  outputDeviceId: string | null,
+): void {
   const graph = useRef<Graph | null>(null);
-  const wanted = useRef({ volume, silent });
-  wanted.current = { volume, silent };
+  const wanted = useRef({ volume, silent, outputDeviceId });
+  wanted.current = { volume, silent, outputDeviceId };
 
   useEffect(() => {
     if (!enabled || !stream) return;
     const g = buildGraph();
     graph.current = g;
+    routeToOutput(g.context, wanted.current.outputDeviceId);
     void g.context.resume().catch(() => {});
     let state = initialLeveler();
     let last = performance.now();
@@ -102,6 +117,12 @@ export function useBoostedAudio(stream: MediaStream | null, enabled: boolean, vo
     const g = graph.current;
     if (g && stream && enabled) g.connect(stream);
   }, [stream, enabled, hasAudio]);
+
+  // Trocar de fone nas configurações vale na hora, sem sair da transmissão.
+  useEffect(() => {
+    const g = graph.current;
+    if (g) routeToOutput(g.context, outputDeviceId);
+  }, [outputDeviceId, enabled, stream]);
 
   useEffect(() => {
     const g = graph.current;

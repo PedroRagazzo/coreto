@@ -10,12 +10,13 @@
 // que quem recebe sabe qual vídeo é a câmera e qual é a tela.
 
 import { assess, type ConnectionQuality, ownLevel, type QualitySample } from '@shared/connection-quality';
+import { IceRecovery } from '@shared/ice-recovery';
 import type { Id } from '@shared/models';
 import { withStereoOpus, withVoiceOpus } from '@shared/opus-sdp';
 import { codecOrderFor, encoderKindOf } from '@shared/h264';
 import { startBitrateKbps, withVideoStartBitrate } from '@shared/video-sdp';
 import { initialLeveler, levelerStep, LIMIT_HEADROOM, rmsDb, softLimitCurve, type LevelerState } from '@shared/voice-level';
-import type { IceServer, SignalPayload, VoiceJoinResult } from '@shared/protocol';
+import type { Ack, IceServer, SignalPayload, VoiceJoinResult } from '@shared/protocol';
 import type { ScreenPublishOptions, SfuSession } from './sfu';
 import { resolutionScale, screenCaptureConstraints, viewerBitrate } from '@shared/stream-quality';
 import {
@@ -42,6 +43,8 @@ const OWN_SOUND_LEVEL = 0.8;
 const LEVELER_POLL_MS = 100;
 /** De quanto em quanto tempo se mede a qualidade da conexão com cada pessoa. */
 const QUALITY_POLL_MS = 2000;
+/** Quanto esperar a resposta do servidor aos pedidos da chamada, para a tela não ficar em "conectando" para sempre. */
+const ACK_TIMEOUT_MS = 10_000;
 
 interface Meter {
   source: MediaStreamAudioSourceNode;
@@ -581,6 +584,8 @@ export interface VoiceEvents {
 
 interface Peer {
   pc: RTCPeerConnection;
+  /** Reinicia o ICE quando a conexão cai (ver `shared/src/ice-recovery.ts`). */
+  recovery: IceRecovery;
   /** "Perfect negotiation": em colisão de ofertas, o lado educado cede. */
   polite: boolean;
   makingOffer: boolean;
@@ -696,7 +701,14 @@ export class VoiceManager {
       mic.use(raw);
       playback = new AudioContext();
       void playback.resume();
-      const res = await this.socket.emitWithAck('voice:join', { channelId });
+      const res: Ack<VoiceJoinResult> = await this.socket
+        .timeout(ACK_TIMEOUT_MS)
+        .emitWithAck('voice:join', { channelId })
+        .catch(() => {
+          // Sem resposta a tempo o servidor pode ter colocado a pessoa na sala mesmo assim: avisa que ela saiu (senão ficaria um "fantasma").
+          this.socket.emit('voice:leave');
+          throw new Error('O servidor não respondeu. Tente entrar de novo.');
+        });
       if (!res.ok) throw new Error(res.error);
       data = res.data;
     } catch (err) {
@@ -1013,7 +1025,7 @@ export class VoiceManager {
     if (this.sfuSession) return Promise.resolve(this.sfuSession);
     this.sfuConnecting ??= (async () => {
       try {
-        const res = await this.socket.emitWithAck('sfu:token');
+        const res = await this.socket.timeout(ACK_TIMEOUT_MS).emitWithAck('sfu:token');
         if (!res.ok) throw new Error(res.error);
         const { SfuSession } = await import('./sfu');
         const session = await SfuSession.connect(res.data, {
@@ -1424,6 +1436,7 @@ export class VoiceManager {
     const pc = new RTCPeerConnection({ iceServers: this.iceServers, iceTransportPolicy: this.iceTransportPolicy });
     const peer: Peer = {
       pc,
+      recovery: new IceRecovery(() => pc.restartIce()),
       // Regra fixa e igual dos dois lados: o menor id cede numa colisão.
       polite: (this.selfId ?? '') < peerId,
       makingOffer: false,
@@ -1475,9 +1488,8 @@ export class VoiceManager {
         });
       }
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') pc.restartIce();
-    };
+    // Troca de Wi-Fi para 4G e quedas curtas: reinicia o ICE sem esperar a conexão desistir sozinha.
+    pc.onconnectionstatechange = () => peer.recovery.update(pc.connectionState);
     return peer;
   }
 
@@ -1618,6 +1630,7 @@ export class VoiceManager {
   private closePeer(peerId: Id): void {
     const peer = this.peers.get(peerId);
     if (!peer) return;
+    peer.recovery.stop();
     peer.pc.close();
     peer.voice?.close();
     this.detector.unwatch(peerId);

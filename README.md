@@ -866,6 +866,14 @@ primeira vez); depois, parar e voltar a assistir só troca a faixa (`replaceTrac
 pode renegociar, `client/src/lib/voice.ts` usa o padrão "perfect negotiation" do WebRTC para resolver ofertas
 simultâneas. A permissão `STREAM` controla quem pode transmitir; o `@everyone` a tem por padrão.
 
+**Conexão que cai.** Numa troca de Wi-Fi para 4G a conexão com cada pessoa passa por `disconnected` e só depois, às
+vezes muitos segundos depois, vira `failed`. `shared/src/ice-recovery.ts` (`IceRecovery`, usada pelo navegador e pelo bot
+de música) reinicia o ICE (`restartIce`) se a conexão continua `disconnected` depois de 4 s e, se vira `failed`, tenta
+de novo com esperas de 0, 2, 5, 10 e 20 s antes de desistir; voltar a `connected` zera a conta. Os pedidos da chamada
+ao servidor (`voice:join`, `sfu:token`, `stream:start`, `stream:watch`...) têm prazo de resposta, para a tela não
+ficar em "conectando" se a rede travar no meio; se `voice:join` estoura o prazo, o cliente avisa `voice:leave` para
+não deixar um fantasma na sala.
+
 **Qualidade com vários espectadores.** Na malha P2P cada espectador recebe uma cópia do vídeo, e o computador de quem
 transmite codifica uma vez por espectador. Para a imagem não ficar borrada quando a internet aperta:
 

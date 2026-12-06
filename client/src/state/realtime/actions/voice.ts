@@ -2,9 +2,10 @@
 
 import { hasPermission, Permission } from '@shared/permissions';
 import type { Id, SpaceSnapshot } from '@shared/models';
+import type { Ack } from '@shared/protocol';
 import { checkSoundFile, fetchSound, uploadSound } from '../../../lib/soundboard';
 import { describeCameraError, describeMediaError, describeScreenError } from '../../../lib/voice';
-import { ask, type ActionContext } from '../context';
+import { ask, settle, type ActionContext } from '../context';
 import { IDLE_VOICE } from '../state';
 import type { RealtimeActions } from '../types';
 
@@ -76,7 +77,7 @@ export function createVoiceActions(ctx: ActionContext) {
     // O palco abre antes do pedido: a lista da sala com você assistindo chega antes da resposta,
     // e sem o palco aberto o efeito que cancela transmissões "esquecidas" pararia esta.
     dispatch({ type: 'stage:open', userId });
-    const res = await socket.emitWithAck('stream:watch', { userId });
+    const res = await settle(socket.timeout(10_000).emitWithAck('stream:watch', { userId }));
     if (!res.ok) {
       dispatch({ type: 'stage:close', userId });
       return res.error;
@@ -93,11 +94,11 @@ export function createVoiceActions(ctx: ActionContext) {
 
     // A chamada é de outro espaço que o aberto: pega o retrato dele só para entrar e depois devolve o espaço que estava aberto
     // (abrir um espaço no servidor troca as salas que o socket escuta).
-    const res = await socket.emitWithAck('space:join', spaceId);
+    const res = await settle<Ack<SpaceSnapshot>>(socket.timeout(15_000).emitWithAck('space:join', spaceId));
     if (!res.ok) return false;
     const joined = await joinVoice(channelId, { from: res.data, muted, deafened });
     const active = stateRef.current.activeSpaceId;
-    if (active) await socket.emitWithAck('space:join', active);
+    if (active) await settle(socket.timeout(15_000).emitWithAck('space:join', active));
     return joined;
   };
 
@@ -129,7 +130,8 @@ export function createVoiceActions(ctx: ActionContext) {
     },
 
     async streamPreview(userId) {
-      const res = await socketRef.current?.emitWithAck('stream:preview:get', { userId });
+      const pending = socketRef.current?.timeout(10_000).emitWithAck('stream:preview:get', { userId });
+      const res = pending && (await settle(pending));
       return res?.ok ? res.data.image : null;
     },
 
@@ -147,7 +149,7 @@ export function createVoiceActions(ctx: ActionContext) {
       } catch (err) {
         return describeScreenError(err);
       }
-      const res = await socket.emitWithAck('stream:start', { title });
+      const res = await settle(socket.timeout(10_000).emitWithAck('stream:start', { title }));
       if (!res.ok) {
         voice.stopScreen();
         return res.error;
@@ -162,13 +164,16 @@ export function createVoiceActions(ctx: ActionContext) {
     },
 
     async musicPlay(input, next = false) {
-      const res = await socketRef.current?.emitWithAck('music:play', { input, next });
+      // O bot pode demorar a achar a música; o prazo é largo.
+      const pending = socketRef.current?.timeout(60_000).emitWithAck('music:play', { input, next });
+      const res = pending && (await settle(pending));
       if (!res) return { error: 'Sem conexão com o servidor.' };
       return res.ok ? { message: res.data.message } : { error: res.error };
     },
 
     async musicControl(request) {
-      const res = await socketRef.current?.emitWithAck('music:control', request);
+      const pending = socketRef.current?.timeout(10_000).emitWithAck('music:control', request);
+      const res = pending && (await settle(pending));
       return !res ? 'Sem conexão com o servidor.' : res.ok ? null : res.error;
     },
 
@@ -179,7 +184,7 @@ export function createVoiceActions(ctx: ActionContext) {
       try {
         const { stream, audioFailed, title } = await voice.switchScreen();
         // O nome novo vai para a lista da sala; o servidor só atualiza o título, quem assiste não percebe.
-        await socket.emitWithAck('stream:start', { title });
+        await settle(socket.timeout(10_000).emitWithAck('stream:start', { title }));
         dispatch({ type: 'screen:mine', stream });
         if (audioFailed) {
           dispatch({ type: 'voice:self', patch: { error: 'O sistema não liberou o som: a tela está indo sem áudio.' } });
@@ -234,7 +239,7 @@ export function createVoiceActions(ctx: ActionContext) {
           dispatch({ type: 'voice:self', patch: { error: describeCameraError(err) } });
           return;
         }
-        const res = await socket.emitWithAck('voice:video', { enabled: true });
+        const res = await settle(socket.timeout(10_000).emitWithAck('voice:video', { enabled: true }));
         if (!res.ok) {
           voice.stopCamera();
           dispatch({ type: 'voice:self', patch: { error: res.error } });

@@ -23,6 +23,7 @@ import { BackToNav } from './layout/mobile-nav';
 import type { StreamStats } from '../lib/voice';
 import { useRealtime } from '../state/realtime';
 import { displayNameOf } from '../state/selectors';
+import { useSettings } from '../state/settings';
 
 /** Selo vermelho "AO VIVO" de quem está transmitindo. */
 export function LiveBadge() {
@@ -180,6 +181,7 @@ function StreamTile({
   style: CSSProperties;
 }) {
   const { state, actions } = useRealtime();
+  const { settings } = useSettings();
   const isMe = userId === state.me?.id;
   const found = findParticipant(state.voice, userId);
   const live = isMe ? state.myVoice.streaming : Boolean(found?.self.streaming);
@@ -244,7 +246,7 @@ function StreamTile({
   // A prévia nunca toca som (eco); quem está com o som desativado não ouve a tela.
   const silent = isMe || state.myVoice.deafened || muted;
   // O vídeo fica sempre mudo; o som vai pelo Web Audio para poder passar de 100%.
-  useBoostedAudio(stream, !isMe && live, volume, silent, hasAudio);
+  useBoostedAudio(stream, !isMe && live, volume, silent, hasAudio, settings.voice.outputDeviceId);
   const soundButton = !isMe && hasAudio && (
     <button
       type="button"

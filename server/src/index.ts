@@ -15,6 +15,8 @@ const CLIENT_ORIGINS = (process.env.CLIENT_ORIGIN ?? 'http://localhost:5173,http
 /** Pasta das imagens enviadas; relativa à pasta server/. */
 const UPLOAD_DIR = resolve(process.env.UPLOAD_DIR ?? 'uploads');
 const SWEEP_INTERVAL_MS = 60 * 60_000;
+/** Quanto esperar o servidor fechar direito ao receber o pedido de desligar. */
+const SHUTDOWN_TIMEOUT_MS = 8_000;
 /** Build do site; em produção o servidor entrega site e API no mesmo endereço. */
 const CLIENT_DIST = resolve(process.env.CLIENT_DIST ?? '../client/dist');
 
@@ -60,7 +62,12 @@ async function main() {
     : null;
   if (backups) console.log(`Coreto: backup automático ligado (${backupConfig!.keep} cópias em ${backupConfig!.dir}).`);
 
+  // Uma falha solta numa tarefa (uma promessa sem tratamento) não deve derrubar a chamada de todo mundo: fica no registro.
+  process.on('unhandledRejection', (reason) => console.error('Coreto: promessa rejeitada sem tratamento.', reason));
+
   const shutdown = async () => {
+    // Conexões abertas (uma chamada, uma transmissão) podem impedir o servidor de fechar; passado o prazo, sai de qualquer jeito.
+    setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
     clearInterval(sweeper);
     backups?.stop();
     await server.close();

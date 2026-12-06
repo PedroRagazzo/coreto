@@ -1,14 +1,15 @@
 // Espaços, canais, conversas diretas e presença: abrir, criar, renomear, excluir e pular para uma mensagem.
 
 import type { Id, SpaceSnapshot } from '@shared/models';
-import { HISTORY_PAGE_SIZE } from '@shared/protocol';
+import { type Ack, HISTORY_PAGE_SIZE } from '@shared/protocol';
 import { settle, type ActionContext } from '../context';
 import type { RealtimeActions } from '../types';
 
 export function createNavigation({ dispatch, stateRef, socketRef }: ActionContext) {
   /** A página mais recente de um canal ou conversa. */
   const loadHistory = async (channelId: Id) => {
-    const res = await socketRef.current?.emitWithAck('channel:history', { channelId });
+    const pending = socketRef.current?.timeout(15_000).emitWithAck('channel:history', { channelId });
+    const res = pending && (await settle(pending));
     if (res?.ok) {
       const reachedStart = res.data.length < HISTORY_PAGE_SIZE;
       dispatch({ type: 'messages:history', channelId, messages: res.data, reachedStart, latest: true });
@@ -40,7 +41,8 @@ export function createNavigation({ dispatch, stateRef, socketRef }: ActionContex
       return;
     }
     if (!socket) return;
-    const res = await socket.emitWithAck('space:join', spaceId);
+    // (O tipo da resposta é dito aqui porque, com prazo, o Socket.IO deixa de inferi-lo para este evento.)
+    const res = await settle<Ack<SpaceSnapshot>>(socket.timeout(15_000).emitWithAck('space:join', spaceId));
     if (!res.ok) {
       dispatch({ type: 'connection', connection: stateRef.current.connection, error: res.error });
       return;

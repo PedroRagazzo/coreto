@@ -4,6 +4,7 @@
 // ("perfect negotiation", como em client/src/lib/voice.ts). Só envia áudio: um fluxo único,
 // alimentado quadro a quadro, compartilhado por todas as conexões.
 
+import { IceRecovery } from '../../../shared/src/ice-recovery.js';
 import type { Id } from '../../../shared/src/models.js';
 import type { IceCandidate, IceServer, SessionDescription, SignalPayload } from '../../../shared/src/protocol.js';
 import { CHANNELS, SAMPLE_RATE } from './source.js';
@@ -46,6 +47,8 @@ export async function loadWrtc(): Promise<Wrtc> {
 
 interface Peer {
   pc: WrtcPeerConnection;
+  /** Reinicia o ICE quando a conexão cai (a mesma regra do navegador). */
+  recovery: IceRecovery;
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
@@ -105,6 +108,7 @@ export class BotVoice {
     const peer = this.peers.get(id);
     if (!peer) return;
     this.peers.delete(id);
+    peer.recovery.stop();
     peer.pc.onnegotiationneeded = null;
     peer.pc.onicecandidate = null;
     peer.pc.onconnectionstatechange = null;
@@ -120,7 +124,14 @@ export class BotVoice {
   private connect(peerId: Id): Peer {
     const { wrtc, botId, iceServers, iceTransportPolicy } = this.options;
     const pc = new wrtc.RTCPeerConnection({ iceServers, iceTransportPolicy });
-    const peer: Peer = { pc, polite: botId < peerId, makingOffer: false, ignoreOffer: false, sending: false };
+    const peer: Peer = {
+      pc,
+      recovery: new IceRecovery(() => pc.restartIce()),
+      polite: botId < peerId,
+      makingOffer: false,
+      ignoreOffer: false,
+      sending: false,
+    };
     this.peers.set(peerId, peer);
     // Antes de qualquer oferta: o outro lado precisa saber qual fluxo é câmera e qual é tela (o bot não manda vídeo).
     this.options.sendSignal(peerId, { kind: 'media', camera: 'musica-camera', screen: 'musica-tela' });
@@ -143,9 +154,7 @@ export class BotVoice {
       const { candidate: line, sdpMid, sdpMLineIndex, usernameFragment } = candidate;
       this.options.sendSignal(peerId, { kind: 'candidate', candidate: { candidate: line, sdpMid, sdpMLineIndex, usernameFragment } });
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') pc.restartIce();
-    };
+    pc.onconnectionstatechange = () => peer.recovery.update(pc.connectionState);
     return peer;
   }
 
