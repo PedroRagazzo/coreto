@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-07-2',
+    title: 'Votação para pular à vista',
+    items: [
+      {
+        title: 'Você vê que o seu voto contou',
+        text: 'Quando pular a música é uma votação, o botão da barrinha lateral agora mostra quantos já votaram (por exemplo, 1/2) e fica marcado para quem já votou. Antes, o clique parecia não fazer nada.',
+      },
+    ],
+  },
+  {
     id: '2026-12-07',
     title: 'A transmissão de tela se ajusta à sua internet',
     items: [

@@ -35,6 +35,16 @@ test.describe('música', () => {
     await expect(dialog.getByRole('button', { name: 'Votar para pular (1/2 votos)' })).toBeVisible();
     await expect(dialog.getByText('luar').first()).toBeVisible();
 
+    // Fora do painel, na barrinha da música: a contagem fica à vista (no celular não há como passar o mouse) e o botão
+    // aparece marcado só para quem já votou.
+    await brunoDialog.getByRole('button', { name: 'Fechar' }).click();
+    const brunoSkip = bruno.page.getByRole('button', { name: 'Votar para pular (1/2 votos)' });
+    await expect(brunoSkip).toContainText('1/2');
+    await expect(brunoSkip).toHaveAttribute('aria-pressed', 'true');
+    const carlaSkip = carla.page.getByRole('button', { name: 'Votar para pular (1/2 votos)' });
+    await expect(carlaSkip).toContainText('1/2');
+    await expect(carlaSkip).toHaveAttribute('aria-pressed', 'false');
+
     // Ir a um ponto: o botão de avançar anda até perto do fim da música de teste.
     await dialog.getByRole('button', { name: 'Avançar 10 segundos' }).click();
     await expect(dialog.getByRole('slider', { name: 'Posição da música' })).toHaveAttribute('aria-valuetext', /^0:0[23] de 0:04$/);

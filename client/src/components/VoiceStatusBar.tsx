@@ -1,4 +1,6 @@
 import { AudioLines, Eye, Headphones, HeadphoneOff, Mic, MicOff, MonitorUp, MonitorX, Music2, Pause, PhoneOff, Play, Replace, SkipForward, Video, VideoOff, X } from 'lucide-react';
+import type { Id } from '@shared/models';
+import type { MusicState } from '@shared/protocol';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRealtime } from '../state/realtime';
 import { MusicDialog, skipText, useMusic } from './MusicDialog';
@@ -6,6 +8,31 @@ import { SoundboardDialog } from './SoundboardDialog';
 import { loadScreenOptions } from './ScreenQualityFields';
 import { ScreenShareDialog } from './ScreenShareDialog';
 import { LiveBadge } from './StreamStage';
+
+/**
+ * Pular na barrinha da música. Quando é votação (três ou mais na sala), a contagem fica à vista no próprio botão, e não só na
+ * dica ao passar o mouse (que no celular não existe), e ele aparece marcado para quem já votou: sem isto o clique parece não fazer nada.
+ */
+function SkipButton({ music, me, onSkip }: { music: MusicState; me: Id | undefined; onSkip: () => void }) {
+  const { label, votes } = skipText(music);
+  const voting = music.skipNeeded > 1;
+  const voted = me !== undefined && music.skipVoters.includes(me);
+  return (
+    <button
+      type="button"
+      onClick={onSkip}
+      aria-label={voting ? label : 'Pular a música'}
+      aria-pressed={voting ? voted : undefined}
+      title={voted ? `Você já votou. ${label}` : label}
+      className={`flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full text-white ${
+        votes ? 'px-2' : ''
+      } ${voting && voted ? 'bg-white/30 hover:bg-white/35' : 'hover:bg-white/15'}`}
+    >
+      <SkipForward size={15} />
+      {votes && <span className="text-xs font-semibold tabular-nums">{votes}</span>}
+    </button>
+  );
+}
 
 /** Um aviso da chamada (microfone negado, alguém fechou o seu microfone ou tirou você...), até a pessoa fechar. */
 export function VoiceAlert() {
@@ -146,15 +173,7 @@ export function VoiceStatusBar() {
             >
               {music.state.paused ? <Play size={14} /> : <Pause size={14} />}
             </button>
-            <button
-              type="button"
-              onClick={() => void actions.musicControl({ action: 'skip' })}
-              aria-label="Pular a música"
-              title={skipText(music.state).label}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15"
-            >
-              <SkipForward size={15} />
-            </button>
+            <SkipButton music={music.state} me={me} onSkip={() => void actions.musicControl({ action: 'skip' })} />
           </div>
         )}
 
