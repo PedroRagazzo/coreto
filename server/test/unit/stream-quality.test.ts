@@ -5,6 +5,8 @@ import {
   MIN_VIEWER_BITRATE,
   resolutionScale,
   screenCaptureConstraints,
+  screenSfuPlan,
+  simulcastLayers,
   viewerBitrate,
   type QualityOptions,
   type StreamDiagnosisInput,
@@ -212,5 +214,64 @@ describe('screenCaptureConstraints', () => {
 
   it('Original: só os quadros por segundo, sem limite de tamanho', () => {
     expect(screenCaptureConstraints(60, null)).toEqual({ frameRate: { ideal: 60, max: 60 } });
+  });
+});
+
+describe('simulcast da tela no servidor de mídia', () => {
+  it('imagem pequena demais não ganha camadas extras', () => {
+    expect(simulcastLayers(1_000_000, 480)).toEqual([]);
+    expect(simulcastLayers(1_000_000, 539)).toEqual([]);
+  });
+
+  it('de 540p a 719p ganha uma camada na metade do tamanho, com um quarto dos bits', () => {
+    expect(simulcastLayers(2_000_000, 540)).toEqual([{ scale: 2, bitrate: 500_000 }]);
+  });
+
+  it('de 720p para cima ganha duas camadas: um quarto e metade do tamanho, em ordem crescente', () => {
+    expect(simulcastLayers(8_000_000, 1080)).toEqual([
+      { scale: 4, bitrate: 500_000 },
+      { scale: 2, bitrate: 2_000_000 },
+    ]);
+  });
+
+  it('nenhuma camada pede menos que o mínimo', () => {
+    const [low] = simulcastLayers(900_000, 720);
+    expect(low.bitrate).toBe(150_000);
+  });
+});
+
+describe('plano da tela no servidor de mídia', () => {
+  const plan = (patch: Partial<QualityOptions> = {}, priority: 'sharp' | 'smooth' = 'smooth', height = 1080) =>
+    screenSfuPlan(options({ frameRate: 60, uploadMbps: 50, ...patch }), priority, Math.round((height * 16) / 9), height);
+
+  it('com upload de sobra, a camada de cima segue o teto da qualidade, na imagem inteira', () => {
+    const result = plan();
+    expect(result.bitrate).toBe(9_750_000);
+    expect(result.scale).toBe(1);
+    expect(result.layers.map((layer) => layer.scale)).toEqual([4, 2]);
+  });
+
+  it('com upload justo, a soma das camadas cabe nos 70% do upload (a de cima cede)', () => {
+    // 10 Mbps × 70% = 7 Mbps no total; a soma de todas as camadas é 1,3125 vezes a de cima.
+    const result = plan({ uploadMbps: 10 });
+    const total = result.layers.reduce((sum, layer) => sum + layer.bitrate, result.bitrate);
+    expect(total).toBeLessThanOrEqual(7_000_000);
+    expect(result.bitrate).toBeGreaterThan(5_000_000);
+  });
+
+  it('a imagem encolhida pelo bitrate pequeno decide as camadas de baixo (elas se contam a partir da camada de cima)', () => {
+    // Com pouco upload a camada de cima encolhe; as de baixo precisam ser menores que ela.
+    const result = plan({ uploadMbps: 2 });
+    expect(result.scale).toBeGreaterThan(1);
+    const topHeight = 1080 / result.scale;
+    for (const layer of result.layers) expect(topHeight / layer.scale).toBeLessThan(topHeight);
+  });
+
+  it('um upload muito pequeno deixa a camada de cima pequena demais para ter camadas extras', () => {
+    expect(plan({ uploadMbps: 0.5 }).layers).toEqual([]);
+  });
+
+  it('sem saber o tamanho da imagem, não há camadas extras', () => {
+    expect(screenSfuPlan(options(), 'sharp', 0, 0).layers).toEqual([]);
   });
 });

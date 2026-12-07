@@ -331,6 +331,28 @@ test.describe('trocar a janela pelo servidor de mídia', () => {
     await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
+
+  test('a tela sai em mais de um tamanho (simulcast) e quem assiste recebe o maior', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: { width: 1280, height: 720, after: { width: 960, height: 540 } } });
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await startScreen(bruno.page);
+    await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    const video = ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video');
+    // Quem assiste recebe a camada de cima, na imagem inteira.
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBe(1280);
+
+    // Quem transmite vê as camadas: 720p, 360p e 180p.
+    await bruno.page.getByRole('region', { name: 'Sua tela' }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
+    await expect(bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' })).toContainText(/camadas: 720p · 360p · 180p/, { timeout: 20_000 });
+
+    // Trocar para uma janela menor (540p) segue na mesma publicação, com as mesmas camadas: quem assiste não vê interrupção.
+    await bruno.page.getByRole('button', { name: 'Trocar a janela ou tela transmitida' }).first().click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBe(960);
+    await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
 });
 
 test.describe('o servidor de mídia cai e volta', () => {

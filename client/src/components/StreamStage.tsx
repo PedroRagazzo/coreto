@@ -536,6 +536,12 @@ function StatsPanel({ stats }: { stats: StreamStats | null }) {
           {stats.role === 'sending' && stats.scaleDown !== null && stats.scaleDown > 1.01 && (
             <p>imagem reduzida {stats.scaleDown.toFixed(2).replace('.', ',')}× antes de enviar</p>
           )}
+          {stats.role === 'sending' && stats.layers && (
+            <p>
+              camadas: {stats.layers.heights.map((height) => `${height}p`).join(' · ') || '—'}
+              {stats.layers.paused > 0 ? ` (${stats.layers.paused} em pausa: ninguém precisa)` : ''}
+            </p>
+          )}
           {stats.role === 'sending' && stats.capKbps !== null && (
             <p>
               teto {mbps(stats.capKbps)}

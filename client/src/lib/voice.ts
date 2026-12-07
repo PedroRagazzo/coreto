@@ -19,7 +19,7 @@ import { startBitrateKbps, withVideoStartBitrate } from '@shared/video-sdp';
 import { initialLeveler, levelerStep, LIMIT_HEADROOM, rmsDb, softLimitCurve, type LevelerState } from '@shared/voice-level';
 import type { Ack, IceServer, SignalPayload, VoiceJoinResult } from '@shared/protocol';
 import type { ScreenPublishOptions, SfuSession } from './sfu';
-import { resolutionScale, screenCaptureConstraints, viewerBitrate } from '@shared/stream-quality';
+import { resolutionScale, screenCaptureConstraints, screenSfuPlan, viewerBitrate, type ScreenSfuPlan } from '@shared/stream-quality';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_USER_VOLUME,
@@ -494,6 +494,11 @@ export interface StreamStats {
   captureSurface: 'monitor' | 'window' | 'browser' | null;
   /** Só ao transmitir: quanto o envio reduz a imagem da captura (1 = sem redução), como está nos parâmetros do emissor. */
   scaleDown: number | null;
+  /**
+   * Só ao transmitir pelo servidor de mídia: os tamanhos (altura, do maior para o menor) em que a tela sai agora, e quantas
+   * camadas estão em pausa porque ninguém precisa delas. `null` se a tela sai num tamanho só.
+   */
+  layers: { heights: number[]; paused: number } | null;
   /** Só ao assistir: quantas vezes a imagem congelou nos últimos 30 segundos. */
   freezes: number;
 }
@@ -984,7 +989,7 @@ export class VoiceManager {
     this.applyScreenViewers();
     if (screen.transport === 'sfu' && this.sfuSession) {
       await this.sfuSession
-        .replaceScreen(video, audio ?? null, this.sfuPublishOptions(screen.options))
+        .replaceScreen(video, audio ?? null, this.sfuPublishOptions(screen.options, video))
         .catch((err: unknown) => console.warn('[voz] trocar a tela no servidor de mídia', err));
     }
     previous.stream.getTracks().forEach((track) => track.stop());
@@ -1043,7 +1048,7 @@ export class VoiceManager {
       const [video] = screen.stream.getVideoTracks();
       const [audio] = screen.stream.getAudioTracks();
       if (!session || !video || !stillMine()) throw new Error(session ? 'a transmissão acabou' : 'sem conexão com o servidor de mídia');
-      await session.publishScreen(video, audio ?? null, this.sfuPublishOptions(screen.options));
+      await session.publishScreen(video, audio ?? null, this.sfuPublishOptions(screen.options, video));
       if (!stillMine()) {
         void session.unpublishScreen();
         return;
@@ -1051,7 +1056,7 @@ export class VoiceManager {
       // A janela foi trocada enquanto publicava: a faixa publicada já parou, então publica a nova.
       const [current] = screen.stream.getVideoTracks();
       if (current && current !== video) {
-        await session.replaceScreen(current, screen.stream.getAudioTracks()[0] ?? null, this.sfuPublishOptions(screen.options));
+        await session.replaceScreen(current, screen.stream.getAudioTracks()[0] ?? null, this.sfuPublishOptions(screen.options, current));
       }
       screen.transport = 'sfu';
     } catch (err) {
@@ -1063,9 +1068,15 @@ export class VoiceManager {
     this.applyScreenViewers();
   }
 
-  private sfuPublishOptions(options: ScreenShareOptions): ScreenPublishOptions {
+  /** Como a tela sai pelo servidor de mídia (camada de cima e camadas extras), para o tamanho que a captura tem agora. */
+  private sfuPlan(options: ScreenShareOptions, video: MediaStreamTrack | undefined): ScreenSfuPlan {
+    const { width = 0, height = 0 } = video?.getSettings() ?? {};
+    return screenSfuPlan(options, options.priority, width, height);
+  }
+
+  private sfuPublishOptions(options: ScreenShareOptions, video: MediaStreamTrack | undefined): ScreenPublishOptions {
     return {
-      maxBitrate: viewerBitrate(options, 1, 'sfu'),
+      plan: this.sfuPlan(options, video),
       maxFramerate: options.frameRate,
       priority: options.priority,
       codec: options.codec === 'h264' && supportsH264() ? 'h264' : 'vp8',
@@ -1219,15 +1230,16 @@ export class VoiceManager {
     const direct = (this.screen?.transport ?? 'p2p') === 'p2p';
     const p2pViewers = direct ? this.screenViewers : new Set<Id>();
     const viewers = [...this.peers.keys()].filter((id) => p2pViewers.has(id)).length;
-    // Na malha o upload se divide entre os espectadores; no servidor de mídia sai uma cópia só.
-    const bitrate = options ? viewerBitrate(options, direct ? viewers : 1, direct ? 'p2p' : 'sfu') : 0;
+    // Na malha o upload se divide entre os espectadores; no servidor de mídia sai uma cópia só (com suas camadas extras).
+    const plan = options && !direct ? this.sfuPlan(options, video ?? undefined) : null;
+    const bitrate = options ? (plan ? plan.bitrate : viewerBitrate(options, viewers, 'p2p')) : 0;
     const encodings: RTCRtpEncodingParameters[] =
       options && video
         ? [
             {
               maxBitrate: bitrate,
               maxFramerate: options.frameRate,
-              scaleResolutionDownBy: resolutionScale(video.getSettings().height ?? 0, bitrate, options.frameRate, options.priority),
+              scaleResolutionDownBy: plan ? plan.scale : resolutionScale(video.getSettings().height ?? 0, bitrate, options.frameRate, options.priority),
             },
           ]
         : [];
@@ -1239,7 +1251,8 @@ export class VoiceManager {
     }
     const sender = this.screen?.transport === 'sfu' ? this.sfuSession?.videoSender : null;
     if (sender && encodings.length && options) {
-      void this.updateEncoding(sender, encodings[0], options.priority === 'sharp' ? 'maintain-resolution' : 'maintain-framerate');
+      // Com camadas extras (simulcast) a de cima é a última: as de baixo o LiveKit já deixou como devem ser.
+      void this.updateEncoding(sender, encodings[0], options.priority === 'sharp' ? 'maintain-resolution' : 'maintain-framerate', 'top');
     }
   }
 
@@ -1287,13 +1300,15 @@ export class VoiceManager {
     sender: RTCRtpSender,
     encoding: RTCRtpEncodingParameters,
     degradationPreference?: RTCDegradationPreference,
+    layer: 'first' | 'top' = 'first',
   ): Promise<void> {
     const params = sender.getParameters();
     if (!params.encodings?.length) return;
     if (degradationPreference) params.degradationPreference = degradationPreference;
-    params.encodings[0].maxBitrate = encoding.maxBitrate;
-    params.encodings[0].maxFramerate = encoding.maxFramerate;
-    if (encoding.scaleResolutionDownBy !== undefined) params.encodings[0].scaleResolutionDownBy = encoding.scaleResolutionDownBy;
+    const target = params.encodings[layer === 'top' ? params.encodings.length - 1 : 0];
+    target.maxBitrate = encoding.maxBitrate;
+    target.maxFramerate = encoding.maxFramerate;
+    if (encoding.scaleResolutionDownBy !== undefined) target.scaleResolutionDownBy = encoding.scaleResolutionDownBy;
     await sender.setParameters(params).catch((err: unknown) => console.warn('[voz] setParameters', err));
   }
 
@@ -1372,6 +1387,7 @@ export class VoiceManager {
       captureSize: null,
       captureSurface: null,
       scaleDown: null,
+      layers: null,
       freezes: this.recentIncrease(`freeze:${userId}`, Number(inbound['freezeCount'] ?? 0)),
     };
   }
@@ -1392,6 +1408,7 @@ export class VoiceManager {
     let captureFps: number | null = null; // da captura da tela (a mesma para todos os caminhos)
     let captureSize: StreamStats['captureSize'] = null;
     let scaleDown: number | null = null;
+    let layers: { heights: number[]; paused: number } | null = null;
     const limits = ['none', 'other', 'bandwidth', 'cpu'] as const;
 
     // Pelo servidor de mídia há um emissor só; pela malha, um por espectador.
@@ -1409,11 +1426,12 @@ export class VoiceManager {
 
     for (const { key, sender } of senders) {
       const report = await sender.getStats();
-      let outbound: Record<string, unknown> | undefined;
-      let remote: Record<string, unknown> | undefined;
+      // Com simulcast há uma linha por camada (e por camada também o retorno de quem recebe); sem, uma só.
+      const outbounds: Record<string, unknown>[] = [];
+      const remotes: Record<string, unknown>[] = [];
       report.forEach((stat) => {
-        if (stat.type === 'outbound-rtp' && stat.kind === 'video') outbound = stat;
-        if (stat.type === 'remote-inbound-rtp' && stat.kind === 'video') remote = stat;
+        if (stat.type === 'outbound-rtp' && stat.kind === 'video') outbounds.push(stat);
+        if (stat.type === 'remote-inbound-rtp' && stat.kind === 'video') remotes.push(stat);
         // A fonte de mídia é a própria faixa da captura: o que ela entrega, antes de o codificador receber.
         if (stat.type === 'media-source' && stat.kind === 'video' && Number.isFinite(stat.framesPerSecond)) {
           captureFps = Math.max(captureFps ?? 0, Number(stat.framesPerSecond));
@@ -1422,33 +1440,50 @@ export class VoiceManager {
           captureSize = { width: Number(stat['width']), height: Number(stat['height']) };
         }
       });
-      // A escala que está valendo no emissor (a pedida por nós, a do LiveKit ou a que o navegador pôs sozinho).
-      const applied = Number(sender.getParameters().encodings?.[0]?.scaleResolutionDownBy ?? 1);
+      // A escala que está valendo no emissor (a pedida por nós, a do LiveKit ou a que o navegador pôs sozinho): a da camada de
+      // cima, que é a última quando há simulcast.
+      const encodingList = sender.getParameters().encodings ?? [];
+      const applied = Number(encodingList[encodingList.length - 1]?.scaleResolutionDownBy ?? 1);
       if (Number.isFinite(applied)) scaleDown = Math.max(scaleDown ?? 1, applied);
-      if (!outbound) continue;
+      // Camadas que o servidor de mídia pausou (ninguém recebe) ficam de fora, para não somarem imagem parada.
+      const live = outbounds.filter((stat) => stat['active'] !== false);
+      if (outbounds.length > 1) {
+        layers = {
+          heights: live.map((stat) => Number(stat['frameHeight'] ?? 0)).filter((h) => h > 0).sort((a, b) => b - a),
+          paused: outbounds.length - live.length,
+        };
+      }
+      if (live.length === 0) continue;
       viewers++;
-      const rate = this.rate(key, Number(outbound['bytesSent'] ?? 0), Number(outbound['framesEncoded'] ?? 0));
-      kbps += rate.kbps;
-      fps = Math.max(fps, rate.fps);
-      width = Math.max(width, Number(outbound['frameWidth'] ?? 0));
-      height = Math.max(height, Number(outbound['frameHeight'] ?? 0));
-      codec ??= codecName(report, outbound['codecId']);
-      encoder ??= encoderKindOf(outbound);
-      const reason = String(outbound['qualityLimitationReason'] ?? 'none');
-      worst = Math.max(worst, reason === 'none' ? 0 : reason === 'cpu' ? 3 : reason === 'bandwidth' ? 2 : 1);
+      let topOutbound = live[0];
+      for (const outbound of live) {
+        const rate = this.rate(`${key}:${String(outbound['ssrc'] ?? '')}`, Number(outbound['bytesSent'] ?? 0), Number(outbound['framesEncoded'] ?? 0));
+        kbps += rate.kbps;
+        fps = Math.max(fps, rate.fps);
+        width = Math.max(width, Number(outbound['frameWidth'] ?? 0));
+        height = Math.max(height, Number(outbound['frameHeight'] ?? 0));
+        if (Number(outbound['frameWidth'] ?? 0) > Number(topOutbound['frameWidth'] ?? 0)) topOutbound = outbound;
+        const reason = String(outbound['qualityLimitationReason'] ?? 'none');
+        worst = Math.max(worst, reason === 'none' ? 0 : reason === 'cpu' ? 3 : reason === 'bandwidth' ? 2 : 1);
+        const remote = remotes.find((stat) => stat['ssrc'] === outbound['ssrc']) ?? (remotes.length === 1 ? remotes[0] : undefined);
+        if (remote) {
+          const sent = Number(outbound['packetsSent'] ?? 0);
+          const lost = Number(remote['packetsLost'] ?? 0);
+          if (sent > 0) loss = Math.max(loss, (Math.max(0, lost) / sent) * 100);
+          const round = Number(remote['roundTripTime'] ?? NaN);
+          if (Number.isFinite(round)) rtt = Math.max(rtt ?? 0, round * 1000);
+        }
+      }
+      codec ??= codecName(report, topOutbound['codecId']);
+      encoder ??= encoderKindOf(topOutbound);
       const estimate = availableOutgoing(report);
       if (estimate !== null) available = Math.min(available ?? estimate, estimate);
-      if (remote) {
-        const sent = Number(outbound['packetsSent'] ?? 0);
-        const lost = Number(remote['packetsLost'] ?? 0);
-        if (sent > 0) loss = Math.max(loss, (Math.max(0, lost) / sent) * 100);
-        const round = Number(remote['roundTripTime'] ?? NaN);
-        if (Number.isFinite(round)) rtt = Math.max(rtt ?? 0, round * 1000);
-      }
     }
     // No servidor de mídia o emissor é um só, então quem assiste vem da lista da sala.
     if (via === 'sfu' && viewers > 0) viewers = [...this.screenViewers].filter((id) => id !== this.selfId).length;
-    const capKbps = viewers > 0 ? viewerBitrate(this.screen.options, via === 'sfu' ? 1 : viewers, via) / 1000 : null;
+    // Pelo servidor de mídia o teto é o da camada de cima (as camadas extras saem do mesmo upload, já descontadas).
+    const capBitrate = via === 'sfu' ? this.sfuPlan(this.screen.options, this.screen.stream.getVideoTracks()[0]).bitrate : viewerBitrate(this.screen.options, viewers, via);
+    const capKbps = viewers > 0 ? capBitrate / 1000 : null;
     return {
       role: 'sending',
       width,
@@ -1470,6 +1505,7 @@ export class VoiceManager {
       captureSize,
       captureSurface: surfaceOf(this.screen.stream.getVideoTracks()[0]),
       scaleDown,
+      layers,
       freezes: 0,
     };
   }

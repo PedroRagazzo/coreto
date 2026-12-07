@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-06-6',
+    title: 'A transmissão de tela se ajusta a quem assiste',
+    items: [
+      {
+        title: 'Internet fraca de quem assiste não derruba mais a imagem de todo mundo',
+        text: 'A tela agora sai em mais de um tamanho. Quem tem internet boa continua vendo a imagem inteira e nítida; quem tem conexão fraca ou perde pacotes recebe uma versão menor e leve, em vez de travar. Nada para configurar: o painel de estatísticas de quem transmite mostra os tamanhos.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06-5',
     title: 'A transmissão de tela se recupera sozinha',
     items: [

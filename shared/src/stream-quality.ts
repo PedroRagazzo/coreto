@@ -92,6 +92,56 @@ export function resolutionScale(sourceHeight: number, bitrate: number, frameRate
   return Math.max(1, sourceHeight / Math.min(fits.height, sourceHeight));
 }
 
+// ── Simulcast no servidor de mídia ───────────────────────────────────────────
+// Quem transmite manda a tela em mais de um tamanho; o servidor entrega a cada espectador o que a internet dele aguenta.
+// Sem isso, quem tem download fraco ou perde pacotes recebe a mesma imagem pesada de quem tem fibra, e trava.
+
+/** Uma camada extra, mais leve que a de cima: `scale` é quantas vezes ela é menor (2 = metade da largura e da altura). */
+export interface SimulcastLayer {
+  scale: 2 | 4;
+  bitrate: number;
+}
+
+/** Nenhuma camada pede menos que isto: abaixo, o codificador entrega só blocos. */
+const MIN_LAYER_BITRATE = 150_000;
+
+/**
+ * As camadas extras para uma camada de cima com `topHeight` de altura e `topBitrate` de bits: a metade do tamanho (um quarto
+ * dos bits) e, se a imagem é grande, também um quarto do tamanho. Em ordem crescente. Imagem abaixo de 540p já é pequena:
+ * fica uma camada só.
+ */
+export function simulcastLayers(topBitrate: number, topHeight: number): SimulcastLayer[] {
+  if (topHeight < 540) return [];
+  const layer = (scale: 2 | 4): SimulcastLayer => ({ scale, bitrate: Math.max(MIN_LAYER_BITRATE, Math.round(topBitrate / scale ** 2)) });
+  return topHeight >= 720 ? [layer(4), layer(2)] : [layer(2)];
+}
+
+export interface ScreenSfuPlan {
+  /** Bitrate da camada de cima. */
+  bitrate: number;
+  /** Quanto a camada de cima é reduzida em relação à captura (1 = tamanho inteiro). */
+  scale: number;
+  /** As camadas extras, em ordem crescente; vazio = uma camada só. */
+  layers: SimulcastLayer[];
+}
+
+/**
+ * Como a tela sai pelo servidor de mídia: o bitrate e o tamanho da camada de cima e as camadas extras. As camadas extras
+ * também gastam upload, então a de cima cede o necessário para a soma de todas caber nos 70% do upload (se o upload
+ * sobra, ela segue o teto da qualidade escolhida). `sourceHeight` 0 (tamanho desconhecido) deixa uma camada só.
+ */
+export function screenSfuPlan(options: QualityOptions, priority: 'sharp' | 'smooth', sourceWidth: number, sourceHeight: number): ScreenSfuPlan {
+  const settle = (bitrate: number) => {
+    const scale = resolutionScale(sourceHeight, bitrate, options.frameRate, priority);
+    return { bitrate, scale, layers: sourceHeight > 0 && sourceWidth > 0 ? simulcastLayers(bitrate, sourceHeight / scale) : [] };
+  };
+  // O número de camadas depende do tamanho da de cima, que depende do bitrate, que depende do número de camadas:
+  // um primeiro palpite com o bitrate inteiro e uma segunda conta com o desconto das camadas.
+  const guess = settle(viewerBitrate(options, 1, 'sfu'));
+  const overhead = guess.layers.reduce((sum, layer) => sum + 1 / layer.scale ** 2, 1);
+  return settle(viewerBitrate(options, overhead, 'sfu'));
+}
+
 // ── Diagnóstico em palavras ──────────────────────────────────────────────────
 
 /** Os números de uma transmissão que o diagnóstico lê (as estatísticas do painel, mais o teto e a estimativa da rede). */

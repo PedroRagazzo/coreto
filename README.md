@@ -894,6 +894,21 @@ desiste; começar a transmitir ou a assistir de novo ainda tenta entrar uma vez.
 `stopLocalTrackOnUnpublish: false`: sem isso, quando o LiveKit desiste da conexão ele PÁRA as faixas locais, que são a
 captura da tela, e a transmissão morria junto (nem a malha P2P teria o que mandar).
 
+**Simulcast da tela no servidor de mídia.** Pelo LiveKit a tela sai em até três camadas (rid `q`, `h`, `f`): a de cima é
+a qualidade escolhida (a mesma de antes) e as de baixo têm metade e um quarto do tamanho, com um quarto e um dezesseis
+avos dos bits. `screenSfuPlan` (`shared/src/stream-quality.ts`, testado) decide: a imagem da camada de cima abaixo de
+540p não ganha camadas extras, de 540p a 719p ganha uma e de 720p para cima, duas. Como as camadas extras também gastam
+upload, a de cima cede o que for preciso para a soma delas caber nos 70% do upload (se o upload sobra, segue o teto de
+sempre). O LiveKit entrega a cada espectador a camada que a internet dele aguenta, sozinho; a sala usa `dynacast`: se
+ninguém precisa das camadas de cima (todos os espectadores estão na de baixo), quem transmite pára de codificá-las.
+Medido (RTX 5070, Electron 44, `SfuSession` real contra um LiveKit local): as três camadas saem pela placa de vídeo
+(NVENC), o espectador na camada de cima recebe 1080p60 e, forçado na de baixo, recebe 320×180 a
+~30 fps com ~570 kbps, com as de cima em pausa. No painel de estatísticas de quem transmite a linha "camadas: 1080p ·
+540p · 270p" mostra os tamanhos que estão saindo (e quantas estão em pausa). Trocar de janela segue na mesma publicação
+(`SfuSession.replaceScreen`) enquanto as camadas publicadas ainda servem; só republica se a janela nova pede mais camadas.
+Pela malha P2P (e no servidor de mídia fora do ar) nada muda: uma camada só. O e2e "a tela sai em mais de um tamanho"
+precisa de `E2E_LIVEKIT_URL` (README, "Testes do site").
+
 **Qualidade com vários espectadores.** Na malha P2P cada espectador recebe uma cópia do vídeo, e o computador de quem
 transmite codifica uma vez por espectador. Para a imagem não ficar borrada quando a internet aperta:
 

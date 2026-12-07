@@ -8,7 +8,8 @@
 import type { Id } from '@shared/models';
 import { preferHardwareH264 } from '@shared/h264';
 import type { SfuAccess } from '@shared/protocol';
-import { AudioPresets, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
+import type { ScreenSfuPlan } from '@shared/stream-quality';
+import { AudioPresets, Room, RoomEvent, Track, VideoPreset, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
 
 export interface SfuEvents {
   /** Servidores ICE do Coreto (STUN/TURN): quem está atrás de um NAT restrito chega ao servidor de mídia pelo TURN. */
@@ -23,12 +24,40 @@ export interface SfuEvents {
 }
 
 export interface ScreenPublishOptions {
-  maxBitrate: number;
+  /** O bitrate e o tamanho da camada de cima e as camadas extras (simulcast). */
+  plan: ScreenSfuPlan;
   maxFramerate: number;
   /** Nitidez mantém a resolução e deixa cair os quadros; Fluidez, o contrário. */
   priority: 'sharp' | 'smooth';
   codec: 'h264' | 'vp8';
 }
+
+/**
+ * As camadas extras do simulcast como o LiveKit as pede. Ele conta o tamanho de cada uma em relação à captura, e a camada
+ * de cima (a "original") sai sempre inteira: a redução dela (`plan.scale`) é aplicada depois, no emissor, e as camadas de
+ * baixo já nascem contadas a partir dela. Sem tamanho conhecido ou sem camadas extras, não há simulcast.
+ */
+function simulcastPresets(video: MediaStreamTrack, options: ScreenPublishOptions): VideoPreset[] {
+  const { width, height } = video.getSettings();
+  if (!width || !height) return [];
+  return options.plan.layers.map(
+    (layer) => new VideoPreset(Math.round(width / (options.plan.scale * layer.scale)), Math.round(height / (options.plan.scale * layer.scale)), layer.bitrate, options.maxFramerate),
+  );
+}
+
+/** O desenho das camadas de uma publicação: quantas camadas extras e quanto a de cima é reduzida (as de baixo já nascem contadas a partir dela). */
+interface Layout {
+  layers: number;
+  scale: number;
+}
+const layoutOf = (options: ScreenPublishOptions): Layout => ({ layers: options.plan.layers.length, scale: options.plan.scale });
+
+/**
+ * Outra janela, de outro tamanho, pode trocar na mesma publicação (quem assiste não vê interrupção) enquanto as camadas
+ * publicadas ainda servem: a janela nova não precisa de mais camadas do que as que há, e a camada de cima continua maior
+ * que a do meio. Camada de sobra (janela menor) só gasta um pouco; camada faltando deixaria quem tem internet fraca sem opção.
+ */
+const layoutStillServes = (published: Layout, next: Layout) => next.layers <= published.layers && next.scale <= published.scale * 2;
 
 const isScreenSource = (source: Track.Source) => source === Track.Source.ScreenShare || source === Track.Source.ScreenShareAudio;
 
@@ -76,7 +105,7 @@ export class SfuSession {
   /** Um fluxo por transmissão, que ganha e perde faixas conforme elas chegam. */
   private readonly streams = new Map<Id, MediaStream>();
   private readonly announced = new Set<Id>();
-  private published: { video: MediaStreamTrack; audio: MediaStreamTrack | null } | null = null;
+  private published: { video: MediaStreamTrack; audio: MediaStreamTrack | null; layout: Layout } | null = null;
 
   private constructor(
     private readonly room: Room,
@@ -111,7 +140,9 @@ export class SfuSession {
   static async connect(access: SfuAccess, events: SfuEvents): Promise<SfuSession> {
     // `stopLocalTrackOnUnpublish: false`: a captura da tela é de quem chamou, que a para por conta própria. Sem isso, quando o
     // LiveKit desiste da conexão sozinho ele PÁRA a captura, e a tela morre junto (nem a malha P2P teria o que mandar).
-    const room = new Room({ adaptiveStream: false, dynacast: false, stopLocalTrackOnUnpublish: false });
+    // `dynacast`: quem transmite só codifica e envia as camadas que alguém está recebendo (sem espectador pesado, a camada
+    // leve nem é codificada).
+    const room = new Room({ adaptiveStream: false, dynacast: true, stopLocalTrackOnUnpublish: false });
     const session = new SfuSession(room, events);
     try {
       await room.connect(access.url, access.token, {
@@ -135,12 +166,14 @@ export class SfuSession {
   /** Envia a tela (e o som dela, se houver) para o servidor, uma cópia só, qualquer que seja o número de espectadores. */
   async publishScreen(video: MediaStreamTrack, audio: MediaStreamTrack | null, options: ScreenPublishOptions): Promise<void> {
     await this.unpublishScreen();
-    const encoding = { maxBitrate: options.maxBitrate, maxFramerate: options.maxFramerate };
+    const encoding = { maxBitrate: options.plan.bitrate, maxFramerate: options.maxFramerate };
+    const layers = simulcastPresets(video, options);
     const { localParticipant } = this.room;
     preferHardwareFor(video, options.codec);
     await localParticipant.publishTrack(video, {
       source: Track.Source.ScreenShare,
-      simulcast: false,
+      simulcast: layers.length > 0,
+      screenShareSimulcastLayers: layers,
       videoCodec: options.codec,
       // Sem o codec de reserva: ele codificaria o vídeo duas vezes, o que é justamente o que se quer evitar.
       backupCodec: false,
@@ -149,7 +182,7 @@ export class SfuSession {
       videoEncoding: encoding,
       degradationPreference: options.priority === 'sharp' ? 'maintain-resolution' : 'maintain-framerate',
     });
-    this.published = { video, audio: null };
+    this.published = { video, audio: null, layout: layoutOf(options) };
     if (audio) {
       await localParticipant.publishTrack(audio, {
         source: Track.Source.ScreenShareAudio,
@@ -170,14 +203,17 @@ export class SfuSession {
     const { localParticipant } = this.room;
     const videoTrack = localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track;
     const audioTrack = localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)?.track;
-    if (!this.published || !videoTrack || Boolean(audio) !== Boolean(audioTrack)) return this.publishScreen(video, audio, options);
+    // Som que aparece ou some, ou camadas que já não servem para a janela nova: publica de novo.
+    if (!this.published || !videoTrack || Boolean(audio) !== Boolean(audioTrack) || !layoutStillServes(this.published.layout, layoutOf(options))) {
+      return this.publishScreen(video, audio, options);
+    }
     try {
       // `userProvidedTrack`: as faixas são de quem chamou, que as para por conta própria.
       await videoTrack.replaceTrack(video, { userProvidedTrack: true });
       if (audio && audioTrack) await audioTrack.replaceTrack(audio, { userProvidedTrack: true });
       hardwareH264Tracks.delete(this.published.video.id);
       preferHardwareFor(video, options.codec);
-      this.published = { video, audio };
+      this.published = { video, audio, layout: this.published.layout };
     } catch (err) {
       console.warn('[voz] trocar a faixa falhou; publicando de novo', err);
       await this.publishScreen(video, audio, options);
