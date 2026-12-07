@@ -120,7 +120,9 @@ test.describe('chamada de voz', () => {
     await joinCall(bruno.page);
 
     const list = ana.page.getByRole('list', { name: 'Pessoas na chamada' });
-    await expect(list.getByRole('listitem')).toHaveCount(2);
+    // A sala guarda por até 20 s (VOICE_GRACE_MS) quem perdeu a conexão sem se despedir, como as abas dos testes anteriores que o
+    // navegador do CI fecha sem avisar: o mosaico só tem as duas pessoas daqui depois que esses lugares vencem.
+    await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 25_000 });
     const columns = () => list.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
     await expect.poll(columns).toBe(1);
 
