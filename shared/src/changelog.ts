@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-07',
+    title: 'A transmissão de tela se ajusta à sua internet',
+    items: [
+      {
+        title: 'Resolução automática',
+        text: 'Se a sua internet de envio não dá conta da qualidade escolhida, ou cai no meio da transmissão, a imagem encolhe sozinha em vez de ficar cheia de blocos, e volta ao tamanho escolhido quando a internet melhora. O painel de estatísticas avisa quando isso acontece.',
+      },
+    ],
+  },
+  {
     id: '2026-12-06-6',
     title: 'A transmissão de tela se ajusta a quem assiste',
     items: [

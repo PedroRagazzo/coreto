@@ -542,6 +542,12 @@ function StatsPanel({ stats }: { stats: StreamStats | null }) {
               {stats.layers.paused > 0 ? ` (${stats.layers.paused} em pausa: ninguém precisa)` : ''}
             </p>
           )}
+          {stats.role === 'sending' && stats.autoUpload && (
+            <p>
+              resolução automática: sua internet comporta cerca de {stats.autoUpload.mbps.toFixed(1).replace('.', ',')} Mbps de envio (você
+              escolheu {stats.autoUpload.chosenMbps}); a imagem foi reduzida e volta sozinha quando melhorar
+            </p>
+          )}
           {stats.role === 'sending' && stats.capKbps !== null && (
             <p>
               teto {mbps(stats.capKbps)}

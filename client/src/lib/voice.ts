@@ -19,7 +19,8 @@ import { startBitrateKbps, withVideoStartBitrate } from '@shared/video-sdp';
 import { initialLeveler, levelerStep, LIMIT_HEADROOM, rmsDb, softLimitCurve, type LevelerState } from '@shared/voice-level';
 import type { Ack, IceServer, SignalPayload, VoiceJoinResult } from '@shared/protocol';
 import type { ScreenPublishOptions, SfuSession } from './sfu';
-import { resolutionScale, screenCaptureConstraints, screenSfuPlan, viewerBitrate, type ScreenSfuPlan } from '@shared/stream-quality';
+import { resolutionScale, screenCaptureConstraints, screenSfuPlan, viewerBitrate, type QualityOptions, type ScreenSfuPlan } from '@shared/stream-quality';
+import { clampTopScale, UploadGovernor } from '@shared/adaptive-upload';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_USER_VOLUME,
@@ -44,6 +45,8 @@ const OWN_SOUND_LEVEL = 0.8;
 const LEVELER_POLL_MS = 100;
 /** De quanto em quanto tempo se mede a qualidade da conexão com cada pessoa. */
 const QUALITY_POLL_MS = 2000;
+/** De quanto em quanto tempo a transmissão de tela confere se a internet dá conta do tamanho da imagem (`adaptScreen`). */
+const ADAPT_POLL_MS = 3000;
 /** Quanto esperar a resposta do servidor aos pedidos da chamada, para a tela não ficar em "conectando" para sempre. */
 const ACK_TIMEOUT_MS = 10_000;
 /** Sinais guardados enquanto o servidor está fora do ar; passando disso, os mais novos são descartados. */
@@ -420,6 +423,9 @@ const micChanged = (a: VoicePrefs, b: VoicePrefs) =>
   a.autoGainControl !== b.autoGainControl;
 
 /** Qualidade da transmissão de tela, como no seletor do Discord. */
+/** O que as contas do tamanho da imagem usam: as opções da tela com o upload que a internet comporta (não só o escolhido). */
+type SizingOptions = QualityOptions & { priority: 'sharp' | 'smooth' };
+
 export interface ScreenShareOptions {
   /** Altura máxima em pixels (1440 = "2K"); `null` = resolução original da tela. */
   height: 720 | 1080 | 1440 | null;
@@ -499,6 +505,8 @@ export interface StreamStats {
    * camadas estão em pausa porque ninguém precisa delas. `null` se a tela sai num tamanho só.
    */
   layers: { heights: number[]; paused: number } | null;
+  /** Só ao transmitir: o upload que a resolução adaptável usa nas contas (Mbps) e o que foi escolhido; `null` se não está reduzido. */
+  autoUpload: { mbps: number; chosenMbps: number } | null;
   /** Só ao assistir: quantas vezes a imagem congelou nos últimos 30 segundos. */
   freezes: number;
 }
@@ -662,7 +670,14 @@ export class VoiceManager {
     transport: 'pending' | 'sfu' | 'p2p';
     /** O servidor de mídia caiu por um instante e a tela está na malha até ele voltar. */
     sfuInterrupted?: boolean;
+    /** Ajusta o upload das contas do tamanho da imagem conforme a internet de verdade (ver `adaptScreen`). */
+    adapt: UploadGovernor;
+    /** Por onde a leitura da internet passou da última vez: ao mudar de caminho o ajuste recomeça. */
+    adaptRoute?: 'sfu' | 'p2p';
+    /** As camadas que a tela publicou no servidor de mídia por último: a de cima não encolhe até ficar do tamanho delas. */
+    publishedPlan?: ScreenSfuPlan;
   } | null = null;
+  private adaptTimer: ReturnType<typeof setInterval> | null = null;
   /** As telas que chegam de outras pessoas, por onde chegam, e a que cada pessoa está vendo agora. */
   private readonly remoteScreens = { sfu: new Map<Id, MediaStream>(), p2p: new Map<Id, MediaStream>() };
   private readonly shownScreens = new Map<Id, MediaStream>();
@@ -946,8 +961,16 @@ export class VoiceManager {
     const [video] = stream.getVideoTracks();
     this.prepareScreenVideo(video, stream, options);
     const preview = new PreviewCapture(stream, (image) => this.socket.emit('stream:preview', { image }));
-    const screen = { stream, options, feed, preview, transport: this.sfuAvailable ? ('pending' as const) : ('p2p' as const) };
+    const screen = {
+      stream,
+      options,
+      feed,
+      preview,
+      transport: this.sfuAvailable ? ('pending' as const) : ('p2p' as const),
+      adapt: new UploadGovernor(options.uploadMbps),
+    };
     this.screen = screen;
+    this.adaptTimer ??= setInterval(() => void this.adaptScreen(), ADAPT_POLL_MS);
     this.applyScreenViewers();
     if (this.sfuAvailable) void this.publishViaSfu(screen);
     return { stream, audioFailed, title: await captureTitle(video) };
@@ -989,7 +1012,7 @@ export class VoiceManager {
     this.applyScreenViewers();
     if (screen.transport === 'sfu' && this.sfuSession) {
       await this.sfuSession
-        .replaceScreen(video, audio ?? null, this.sfuPublishOptions(screen.options, video))
+        .replaceScreen(video, audio ?? null, this.sfuPublishOptions(screen, video))
         .catch((err: unknown) => console.warn('[voz] trocar a tela no servidor de mídia', err));
     }
     previous.stream.getTracks().forEach((track) => track.stop());
@@ -1048,7 +1071,7 @@ export class VoiceManager {
       const [video] = screen.stream.getVideoTracks();
       const [audio] = screen.stream.getAudioTracks();
       if (!session || !video || !stillMine()) throw new Error(session ? 'a transmissão acabou' : 'sem conexão com o servidor de mídia');
-      await session.publishScreen(video, audio ?? null, this.sfuPublishOptions(screen.options, video));
+      await session.publishScreen(video, audio ?? null, this.sfuPublishOptions(screen, video));
       if (!stillMine()) {
         void session.unpublishScreen();
         return;
@@ -1056,7 +1079,7 @@ export class VoiceManager {
       // A janela foi trocada enquanto publicava: a faixa publicada já parou, então publica a nova.
       const [current] = screen.stream.getVideoTracks();
       if (current && current !== video) {
-        await session.replaceScreen(current, screen.stream.getAudioTracks()[0] ?? null, this.sfuPublishOptions(screen.options, current));
+        await session.replaceScreen(current, screen.stream.getAudioTracks()[0] ?? null, this.sfuPublishOptions(screen, current));
       }
       screen.transport = 'sfu';
     } catch (err) {
@@ -1068,15 +1091,27 @@ export class VoiceManager {
     this.applyScreenViewers();
   }
 
-  /** Como a tela sai pelo servidor de mídia (camada de cima e camadas extras), para o tamanho que a captura tem agora. */
-  private sfuPlan(options: ScreenShareOptions, video: MediaStreamTrack | undefined): ScreenSfuPlan {
-    const { width = 0, height = 0 } = video?.getSettings() ?? {};
-    return screenSfuPlan(options, options.priority, width, height);
+  /** As opções da tela para as contas do tamanho da imagem: o upload é o que a internet comporta agora, não só o escolhido. */
+  private sizingOptions(screen: NonNullable<VoiceManager['screen']>): SizingOptions {
+    return { ...screen.options, uploadMbps: screen.adapt.mbps };
   }
 
-  private sfuPublishOptions(options: ScreenShareOptions, video: MediaStreamTrack | undefined): ScreenPublishOptions {
+  /**
+   * Como a tela sai pelo servidor de mídia (camada de cima e camadas extras), para o tamanho que a captura tem agora. Com camadas
+   * já publicadas (`published`), a de cima não encolhe até ficar do tamanho da maior camada extra.
+   */
+  private sfuPlan(options: SizingOptions, video: MediaStreamTrack | undefined, published?: ScreenSfuPlan): ScreenSfuPlan {
+    const { width = 0, height = 0 } = video?.getSettings() ?? {};
+    const plan = screenSfuPlan(options, options.priority, width, height);
+    return { ...plan, scale: clampTopScale(plan.scale, published ?? null) };
+  }
+
+  private sfuPublishOptions(screen: NonNullable<VoiceManager['screen']>, video: MediaStreamTrack | undefined): ScreenPublishOptions {
+    const options = screen.options;
+    const plan = this.sfuPlan(this.sizingOptions(screen), video);
+    screen.publishedPlan = plan;
     return {
-      plan: this.sfuPlan(options, video),
+      plan,
       maxFramerate: options.frameRate,
       priority: options.priority,
       codec: options.codec === 'h264' && supportsH264() ? 'h264' : 'vp8',
@@ -1207,6 +1242,8 @@ export class VoiceManager {
     this.screen.feed?.close();
     this.screen.preview.stop();
     this.screen = null;
+    if (this.adaptTimer) clearInterval(this.adaptTimer);
+    this.adaptTimer = null;
     void this.sfuSession?.unpublishScreen();
     this.applyScreenViewers();
   }
@@ -1226,13 +1263,15 @@ export class VoiceManager {
     const video = this.screen?.stream.getVideoTracks()[0] ?? null;
     const audio = this.screen?.stream.getAudioTracks()[0] ?? null;
     const options = this.screen?.options;
+    // As contas partem do upload que a internet de verdade comporta agora (o escolhido, ou menos se ela não dá conta).
+    const sizing = this.screen ? this.sizingOptions(this.screen) : null;
     // Pelo servidor de mídia (ou a caminho dele), a malha P2P não manda a tela a ninguém.
     const direct = (this.screen?.transport ?? 'p2p') === 'p2p';
     const p2pViewers = direct ? this.screenViewers : new Set<Id>();
     const viewers = [...this.peers.keys()].filter((id) => p2pViewers.has(id)).length;
     // Na malha o upload se divide entre os espectadores; no servidor de mídia sai uma cópia só (com suas camadas extras).
-    const plan = options && !direct ? this.sfuPlan(options, video ?? undefined) : null;
-    const bitrate = options ? (plan ? plan.bitrate : viewerBitrate(options, viewers, 'p2p')) : 0;
+    const plan = sizing && !direct ? this.sfuPlan(sizing, video ?? undefined, this.screen?.publishedPlan) : null;
+    const bitrate = sizing ? (plan ? plan.bitrate : viewerBitrate(sizing, viewers, 'p2p')) : 0;
     const encodings: RTCRtpEncodingParameters[] =
       options && video
         ? [
@@ -1312,6 +1351,30 @@ export class VoiceManager {
     await sender.setParameters(params).catch((err: unknown) => console.warn('[voz] setParameters', err));
   }
 
+  /**
+   * Resolução adaptável: de tempos em tempos olha como a tela está saindo e, se a internet de quem transmite não dá conta do que a
+   * conta do upload escolhido pede, encolhe a imagem em vez de deixá-la cheia de blocos (e volta aos poucos quando melhora).
+   * Ao mudar de caminho (malha ↔ servidor de mídia) a leitura recomeça: a estimativa de rede é outra.
+   */
+  private async adaptScreen(): Promise<void> {
+    const screen = this.screen;
+    if (!screen || screen.transport === 'pending') return;
+    if (screen.adaptRoute !== screen.transport) {
+      screen.adaptRoute = screen.transport;
+      screen.adapt.restart();
+      return;
+    }
+    const stats = await this.sendingStats(true).catch(() => null);
+    if (!stats || this.screen !== screen) return;
+    const changed = screen.adapt.observe({
+      sending: stats.viewers > 0,
+      limitedByBandwidth: stats.limit === 'bandwidth',
+      lossPercent: stats.lossPercent,
+      availableKbps: stats.availableKbps,
+    });
+    if (changed) this.applyScreenViewers();
+  }
+
   // ── Estatísticas da transmissão ────────────────────────────────────────────
 
   /** Última leitura de bytes e quadros, para calcular por segundo. */
@@ -1388,11 +1451,16 @@ export class VoiceManager {
       captureSurface: null,
       scaleDown: null,
       layers: null,
+      autoUpload: null,
       freezes: this.recentIncrease(`freeze:${userId}`, Number(inbound['freezeCount'] ?? 0)),
     };
   }
 
-  private async sendingStats(): Promise<StreamStats | null> {
+  /**
+   * `quiet` lê sem mexer nas amostras de taxa (quadros e bits por segundo ficam em zero): é a leitura do ajuste automático, que não
+   * pode encurtar a janela de medida do painel de estatísticas nem ser encurtada por ele.
+   */
+  private async sendingStats(quiet = false): Promise<StreamStats | null> {
     if (!this.screen) return null;
     let width = 0;
     let height = 0;
@@ -1457,7 +1525,9 @@ export class VoiceManager {
       viewers++;
       let topOutbound = live[0];
       for (const outbound of live) {
-        const rate = this.rate(`${key}:${String(outbound['ssrc'] ?? '')}`, Number(outbound['bytesSent'] ?? 0), Number(outbound['framesEncoded'] ?? 0));
+        const rate = quiet
+          ? { kbps: 0, fps: 0 }
+          : this.rate(`${key}:${String(outbound['ssrc'] ?? '')}`, Number(outbound['bytesSent'] ?? 0), Number(outbound['framesEncoded'] ?? 0));
         kbps += rate.kbps;
         fps = Math.max(fps, rate.fps);
         width = Math.max(width, Number(outbound['frameWidth'] ?? 0));
@@ -1482,7 +1552,8 @@ export class VoiceManager {
     // No servidor de mídia o emissor é um só, então quem assiste vem da lista da sala.
     if (via === 'sfu' && viewers > 0) viewers = [...this.screenViewers].filter((id) => id !== this.selfId).length;
     // Pelo servidor de mídia o teto é o da camada de cima (as camadas extras saem do mesmo upload, já descontadas).
-    const capBitrate = via === 'sfu' ? this.sfuPlan(this.screen.options, this.screen.stream.getVideoTracks()[0]).bitrate : viewerBitrate(this.screen.options, viewers, via);
+    const sizing = this.sizingOptions(this.screen);
+    const capBitrate = via === 'sfu' ? this.sfuPlan(sizing, this.screen.stream.getVideoTracks()[0], this.screen.publishedPlan).bitrate : viewerBitrate(sizing, viewers, via);
     const capKbps = viewers > 0 ? capBitrate / 1000 : null;
     return {
       role: 'sending',
@@ -1506,6 +1577,7 @@ export class VoiceManager {
       captureSurface: surfaceOf(this.screen.stream.getVideoTracks()[0]),
       scaleDown,
       layers,
+      autoUpload: this.screen.adapt.reduced ? { mbps: this.screen.adapt.mbps, chosenMbps: this.screen.options.uploadMbps } : null,
       freezes: 0,
     };
   }
@@ -1675,7 +1747,7 @@ export class VoiceManager {
     const screen = this.screen;
     if (!screen || screen.transport !== 'p2p') return sdp;
     const viewers = Math.max(1, [...this.peers.keys()].filter((id) => this.screenViewers.has(id)).length);
-    return withVideoStartBitrate(sdp, startBitrateKbps(viewerBitrate(screen.options, viewers, 'p2p')));
+    return withVideoStartBitrate(sdp, startBitrateKbps(viewerBitrate(this.sizingOptions(screen), viewers, 'p2p')));
   }
 
   private addLocalAudio(peer: Peer): void {

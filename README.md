@@ -909,6 +909,21 @@ Medido (RTX 5070, Electron 44, `SfuSession` real contra um LiveKit local): as tr
 Pela malha P2P (e no servidor de mídia fora do ar) nada muda: uma camada só. O e2e "a tela sai em mais de um tamanho"
 precisa de `E2E_LIVEKIT_URL` (README, "Testes do site").
 
+**Resolução adaptável.** O tamanho da imagem sai de uma conta que parte do upload escolhido (5, 10, 20 ou 50 Mbps), mas a
+internet de verdade muda. A cada 3 s a transmissão de tela (malha P2P ou servidor de mídia) lê as estatísticas do emissor
+(`VoiceManager.adaptScreen`, leitura "quieta": não mexe nas amostras de taxa do painel) e o `UploadGovernor`
+(`shared/src/adaptive-upload.ts`, testado) ajusta o upload que as contas usam: **duas leituras ruins seguidas** (o navegador
+diz que a internet limita, ou perda acima de 5%) o levam ao que a estimativa de rede comporta (× 1,2, porque a transmissão usa
+70% do upload), com piso de 1 Mbps; **sete leituras boas seguidas** (~20 s) sobem 25% de uma vez, até o escolhido, e se subir
+fez o problema voltar a espera dobra (até ~2,8 min). Nunca passa do escolhido. Os primeiros 15 s e os primeiros segundos
+depois de mudar de caminho são ignorados (a estimativa do WebRTC começa baixa e sobe), e o aviso "internet limitada" sozinho
+não reduz de novo enquanto o upload das contas já cabe na estimativa (o navegador demora a soltá-lo). Com camadas extras
+(simulcast) publicadas, `clampTopScale` impede a camada de cima de encolher até ficar do tamanho da maior delas; passando disso
+quem aperta é o próprio navegador, que pausa a camada de cima. O painel de estatísticas mostra "resolução automática: …" quando
+o upload está reduzido. Não há botão para desligar: o escolhido é o teto. O e2e "se a internet de quem transmite não dá
+conta" fala pelas estatísticas (finge `qualityLimitationReason: 'bandwidth'` e 3 Mbps de estimativa, porque o Playwright não
+limita UDP).
+
 **Qualidade com vários espectadores.** Na malha P2P cada espectador recebe uma cópia do vídeo, e o computador de quem
 transmite codifica uma vez por espectador. Para a imagem não ficar borrada quando a internet aperta:
 

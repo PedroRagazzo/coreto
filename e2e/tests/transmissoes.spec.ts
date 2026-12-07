@@ -160,9 +160,13 @@ test.describe('escolha da resolução antes de transmitir', () => {
     await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
     await expect(ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video')).toBeVisible();
 
-    // As estatísticas mostram o teto de bitrate do 2K (maior que o do 1080p, de 6,8 Mb/s).
+    // As estatísticas mostram o teto de bitrate do 2K (maior que o do 1080p, de 6,8 Mb/s). O valor depende do caminho (9,0 pela malha;
+    // pelo servidor de mídia, que reparte o upload com as camadas extras, é outro), então o que vale é passar do teto do 1080p.
     await bruno.page.getByRole('region', { name: 'Sua tela' }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
-    await expect(bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' })).toContainText('teto 9,0 Mb/s', { timeout: 15_000 });
+    const panel = bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' });
+    await expect
+      .poll(async () => Number(/teto (\d+(?:,\d+)?) Mb\/s/.exec((await panel.textContent()) ?? '')?.[1]?.replace(',', '.') ?? 0), { timeout: 15_000 })
+      .toBeGreaterThan(6.8);
 
     // Parar e começar de novo: a escolha anterior já vem marcada.
     await bruno.page.getByRole('button', { name: 'Parar de transmitir' }).first().click();
@@ -351,6 +355,43 @@ test.describe('trocar a janela pelo servidor de mídia', () => {
     await bruno.page.getByRole('button', { name: 'Trocar a janela ou tela transmitida' }).first().click();
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBe(960);
     await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+});
+
+test.describe('resolução adaptável', () => {
+  test('se a internet de quem transmite não dá conta, a imagem encolhe sozinha e o painel diz por quê', async ({ browser }) => {
+    test.setTimeout(100_000);
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: { width: 1280, height: 720 } });
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await startScreen(bruno.page);
+    await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    await expect(ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video')).toBeVisible();
+
+    const panel = bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' });
+    await bruno.page.getByRole('region', { name: 'Sua tela' }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
+    await expect(panel).toBeVisible();
+    // Internet boa: nada de ajuste.
+    await expect(panel).not.toContainText('resolução automática');
+
+    // O navegador passa a dizer que a internet limita a imagem e que ela comporta ~3 Mbps (não dá para limitar o UDP de verdade aqui).
+    await bruno.page.evaluate(() => {
+      const original = RTCRtpSender.prototype.getStats;
+      RTCRtpSender.prototype.getStats = async function () {
+        const report = await original.call(this);
+        const fake = new Map<string, unknown>();
+        report.forEach((stat: Record<string, unknown>, id: string) => {
+          if (stat['type'] === 'outbound-rtp' && stat['kind'] === 'video') fake.set(id, { ...stat, qualityLimitationReason: 'bandwidth' });
+          else if (stat['type'] === 'candidate-pair' && stat['nominated']) fake.set(id, { ...stat, availableOutgoingBitrate: 3_000_000 });
+          else fake.set(id, stat);
+        });
+        return fake as unknown as RTCStatsReport;
+      };
+    });
+    // Depois do aquecimento (a estimativa de rede começa baixa) e de duas leituras ruins seguidas, a imagem encolhe.
+    await expect(panel).toContainText(/resolução automática: sua internet comporta cerca de 3,6 Mbps/, { timeout: 60_000 });
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 });
