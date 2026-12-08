@@ -638,7 +638,7 @@ export class MusicBot implements VoiceObserver {
     try {
       await joinPublicSpaces(io, store, userId);
       if (!hasPermission(store.permissionsFor(userId, channel), Permission.SEND_MESSAGES)) return;
-      const message = await store.addMessage(channel.id, userId, text.slice(0, MAX_MESSAGE_LENGTH));
+      const message = await store.messages.add(channel.id, userId, text.slice(0, MAX_MESSAGE_LENGTH));
       io.to(rooms.channel(channel.id)).emit('message:new', message);
       bumpUnread(io, store, channel.id, userId);
     } catch (err) {

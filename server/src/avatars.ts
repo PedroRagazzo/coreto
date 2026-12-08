@@ -26,12 +26,12 @@ export async function handleAvatar(
 
   if (req.method !== 'POST' && req.method !== 'DELETE') return send(405, { ok: false, error: 'Use POST ou DELETE.' });
   const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-  const user = token ? await store.userForSession(token) : null;
+  const user = token ? await store.accounts.userForSession(token) : null;
   if (!user) return send(401, { ok: false, error: 'Sessão inválida. Entre de novo.' });
   if (!limits.avatar.take(user.id)) return send(429, { ok: false, error: TOO_FAST.error });
 
   if (req.method === 'DELETE') {
-    await store.removeAvatar(user.id);
+    await store.avatars.remove(user.id);
     send(200, { ok: true, avatarId: null });
     return onChange(user.id);
   }
@@ -47,14 +47,14 @@ export async function handleAvatar(
   if (!info || !AVATAR_TYPES.includes(info.contentType) || info.width > MAX_AVATAR_SIDE || info.height > MAX_AVATAR_SIDE) {
     return send(415, { ok: false, error: 'A foto precisa ser uma imagem PNG, JPEG ou WebP pequena.' });
   }
-  const avatarId = await store.setAvatar(user.id, info.contentType, data);
+  const avatarId = await store.avatars.set(user.id, info.contentType, data);
   send(200, { ok: true, avatarId });
   onChange(user.id);
 }
 
 /** GET /avatars/<id>. */
 export async function serveAvatar(id: string, res: ServerResponse, store: Store, headOnly = false): Promise<void> {
-  const avatar = UUID.test(id) ? await store.findAvatar(id) : null;
+  const avatar = UUID.test(id) ? await store.avatars.find(id) : null;
   if (!avatar) return void res.writeHead(404).end();
   res.writeHead(200, {
     'content-type': avatar.contentType,

@@ -37,7 +37,7 @@ export function registerAccount(io: IO, socket: AppSocket, store: Store, limits:
     const newPin = typeof req?.newPin === 'string' ? req.newPin : '';
     if (!isValidPin(currentPin) || !isValidPin(newPin)) return ack({ ok: false, error: 'O PIN tem exatamente 4 números.' });
     if (currentPin === newPin) return ack({ ok: false, error: 'O PIN novo é igual ao de agora. Escolha outro.' });
-    const accountName = store.accountNameOf(userId);
+    const accountName = store.accounts.nameOf(userId);
     if (!accountName) return ack({ ok: false, error: 'Essa conta não existe mais.' });
 
     // Errar o PIN de agora gasta as mesmas tentativas do login: quem pegou uma sessão aberta não adivinha o PIN por aqui.
@@ -48,7 +48,7 @@ export function registerAccount(io: IO, socket: AppSocket, store: Store, limits:
 
     let result;
     try {
-      result = await store.changePin(userId, currentPin, newPin, token);
+      result = await store.accounts.changePin(userId, currentPin, newPin, token);
     } catch (err) {
       throttle.forgive(key);
       return ack(storageError('account:change-pin', err));
@@ -68,7 +68,7 @@ export function registerAccount(io: IO, socket: AppSocket, store: Store, limits:
   socket.on('account:logout', async (ack) => {
     if (!isFunction(ack)) return;
     try {
-      await store.endSession(token);
+      await store.accounts.endSession(token);
     } catch (err) {
       return ack(storageError('account:logout', err));
     }

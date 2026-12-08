@@ -38,7 +38,7 @@ export async function handleSoundUpload(
 
   if (req.method !== 'POST') return send(405, { ok: false, error: 'Use POST.' });
   const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-  const user = token ? await store.userForSession(token) : null;
+  const user = token ? await store.accounts.userForSession(token) : null;
   if (!user) return send(401, { ok: false, error: 'Sessão inválida. Entre de novo.' });
   const spaceId = header(req.headers['x-space-id']);
   if (!store.member(spaceId, user.id)) return send(403, { ok: false, error: 'Você não participa deste espaço.' });
@@ -47,10 +47,10 @@ export async function handleSoundUpload(
   const emoji = cleanSoundEmoji(header(req.headers['x-sound-emoji']));
   const tooBig = () => send(413, { ok: false, error: `O som passa de ${MAX_SOUND_BYTES / 1024 / 1024} MB.` });
   if (Number(req.headers['content-length']) > MAX_SOUND_BYTES) return tooBig();
-  if ((await store.soundCount(spaceId)) >= MAX_SOUNDS_PER_SPACE) {
+  if ((await store.sounds.count(spaceId)) >= MAX_SOUNDS_PER_SPACE) {
     return send(409, { ok: false, error: `O quadro já tem ${MAX_SOUNDS_PER_SPACE} sons. Remova algum antes.` });
   }
-  if ((await store.attachmentBytes()) + (await store.soundBytes()) + dir.reservedBytes > dir.quotaBytes) {
+  if ((await store.attachments.bytes()) + (await store.sounds.bytes()) + dir.reservedBytes > dir.quotaBytes) {
     return send(507, { ok: false, error: 'O servidor está sem espaço. Avise quem cuida dele.' });
   }
 
@@ -62,11 +62,11 @@ export async function handleSoundUpload(
       await rm(received.part, { force: true });
       return send(415, { ok: false, error: 'Só dá para enviar áudio MP3, OGG, WAV, WebM ou M4A.' });
     }
-    const clip = await store.createSound({ spaceId, uploaderId: user.id, name, emoji, contentType: kind, size: received.size });
+    const clip = await store.sounds.create({ spaceId, uploaderId: user.id, name, emoji, contentType: kind, size: received.size });
     try {
       await dir.adopt(received.part, clip.id);
     } catch (err) {
-      await store.deleteSound(clip.id);
+      await store.sounds.delete(clip.id);
       throw err;
     }
     send(201, { ok: true, clip });
@@ -79,7 +79,7 @@ export async function handleSoundUpload(
 
 /** GET /sounds/<id>. */
 export async function serveSound(id: string, res: ServerResponse, store: Store, dir: UploadDir, headOnly = false): Promise<void> {
-  const clip = UUID.test(id) ? await store.findSound(id) : null;
+  const clip = UUID.test(id) ? await store.sounds.find(id) : null;
   if (!clip) return void res.writeHead(404).end();
   const headers = {
     'content-type': clip.contentType,

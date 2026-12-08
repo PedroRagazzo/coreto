@@ -183,7 +183,7 @@ export function registerManagement(io: IO, socket: AppSocket, store: Store, limi
     if (!channel) return ack({ ok: false, error: 'Você não tem permissão para excluir este canal.' });
     let mentioned: Id[];
     try {
-      mentioned = await store.mentionedInChannel(channel.id);
+      mentioned = await store.mentions.inChannel(channel.id);
       await store.deleteChannel(channel.id);
     } catch (err) {
       return ack(storageError('channel:delete', err));

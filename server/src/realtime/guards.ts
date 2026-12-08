@@ -29,7 +29,7 @@ export function messageTarget(store: Store, userId: Id, id: unknown, access: 're
   const channel = channelWithPermission(store, userId, id, 'text', flag);
   if (channel) return { kind: 'channel', id: channel.id, channel };
   if (typeof id !== 'string') return null;
-  const conversation = store.directFor(userId, id);
+  const conversation = store.conversations.find(userId, id);
   return conversation ? { kind: 'direct', id: conversation.id, conversation } : null;
 }
 

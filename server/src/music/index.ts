@@ -51,7 +51,7 @@ export function createMusic(config: MusicConfig, options: { source?: MusicSource
       console.warn('Coreto: bot de música desligado (o WebRTC nativo não carregou neste sistema).', err);
       return null;
     }
-    const user = await store.ensureBot(BOT_NAME, BOT_COLOR);
+    const user = await store.accounts.ensureBot(BOT_NAME, BOT_COLOR);
     // Todo espaço é público: o robô é membro de todos, para o nome e o avatar dele aparecerem na lista da sala.
     await joinPublicSpaces(io, store, user.id);
     const bot = new MusicBot({ io, store, ice, config, wrtc, userId: user.id, source: options.source ?? new YtDlpSource(config) });

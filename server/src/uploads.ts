@@ -31,7 +31,7 @@ import type { Db } from './db/client.js';
 import { imageInfo } from './images.js';
 import type { Store } from './store.js';
 
-type User = NonNullable<Awaited<ReturnType<Store['userForSession']>>>;
+type User = NonNullable<Awaited<ReturnType<Store['accounts']['userForSession']>>>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_FILE_NAME = 100;
@@ -268,14 +268,14 @@ export async function handleUpload(req: IncomingMessage, res: ServerResponse, st
 
   if (req.method !== 'POST') return send(405, { ok: false, error: 'Use POST.' });
   const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-  const user = token ? await store.userForSession(token) : null;
+  const user = token ? await store.accounts.userForSession(token) : null;
   if (!user) return send(401, { ok: false, error: 'Sessão inválida. Entre de novo.' });
   if (req.headers['x-upload-id'] !== undefined) return handleChunk(req, send, user, store, dir);
   const declared = Number(req.headers['content-length']);
   if (declared > MAX_ATTACHMENT_BYTES) return tooBig();
   // O espaço é reservado antes de receber o corpo: envios ao mesmo tempo não passam juntos da cota.
   const own = Number.isFinite(declared) ? declared : 0;
-  if (!dir.hasRoom(await store.attachmentBytes(), own)) return noRoom();
+  if (!dir.hasRoom(await store.attachments.bytes(), own)) return noRoom();
   dir.reserve(own);
   try {
     const received = await dir.receive(req, MAX_ATTACHMENT_BYTES);
@@ -321,7 +321,7 @@ async function handleChunk(
       return send(429, { ok: false, error: 'Você já tem envios demais em andamento. Espere um terminar.' });
     }
     // Recomeçar um envio troca a reserva antiga (do mesmo id) pela nova.
-    if (!dir.hasRoom(await store.attachmentBytes(), total, upload?.total ?? 0)) {
+    if (!dir.hasRoom(await store.attachments.bytes(), total, upload?.total ?? 0)) {
       await dir.dropChunked(id);
       return send(507, { ok: false, error: NO_ROOM });
     }
@@ -411,7 +411,7 @@ async function finishUpload(
           height: null,
         };
     const attachment = await dir.serialize(async () =>
-      dir.hasRoom(await store.attachmentBytes(), size, own) ? store.createAttachment(data) : null,
+      dir.hasRoom(await store.attachments.bytes(), size, own) ? store.attachments.create(data) : null,
     );
     if (!attachment) {
       await rm(part, { force: true });
@@ -420,7 +420,7 @@ async function finishUpload(
     try {
       await dir.adopt(part, attachment.id);
     } catch (err) {
-      await store.discardAttachment(attachment.id);
+      await store.attachments.discard(attachment.id);
       throw err;
     }
     send(201, { ok: true, attachment });
@@ -459,7 +459,7 @@ export async function serveUpload(
   headOnly = false,
   rangeHeader?: string,
 ): Promise<void> {
-  const attachment = UUID.test(id) ? await store.publishedAttachment(id) : null;
+  const attachment = UUID.test(id) ? await store.attachments.published(id) : null;
   if (!attachment) return void res.writeHead(404).end();
 
   const image = isImageAttachment(attachment);

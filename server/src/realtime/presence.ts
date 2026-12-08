@@ -21,7 +21,7 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
   const ready = (directs: DirectConversation[], mentions: MentionCount[], unread: UnreadCount[]) =>
     socket.emit('session:ready', {
       user,
-      accountName: store.accountNameOf(userId) ?? user.displayName,
+      accountName: store.accounts.nameOf(userId) ?? user.displayName,
       spaces: store.spacesForUser(userId),
       directs,
       directUsers: directs
@@ -41,9 +41,9 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
   // Com a máscara, nenhum contador: o que chegou de novo não existe para a pessoa.
   const masked = store.masks.get(userId) !== null;
   void Promise.all([
-    counted('conversas', store.visibleDirectsFor(userId)),
-    masked ? [] : counted('menções', store.mentionCounts(userId)),
-    masked ? [] : counted('não lidas', store.unreadCounts(userId)),
+    counted('conversas', store.conversations.visibleFor(userId)),
+    masked ? [] : counted('menções', store.mentions.countsFor(userId)),
+    masked ? [] : counted('não lidas', store.unread.counts(userId)),
   ]).then(([directs, mentions, unread]) => ready(directs, mentions, unread));
 
   // A pessoa leu o canal ou a conversa até agora (só vale onde ela pode ler).
@@ -52,7 +52,7 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
     // Com a máscara a pessoa não viu o que veio de novo: nada vira "lido", para aparecer quando a máscara acabar.
     if (store.masks.get(userId)) return;
     const target = messageTarget(store, userId, req?.channelId, 'read');
-    if (target) store.markRead(userId, target.id).catch((err: unknown) => console.error('[read:mark]', err));
+    if (target) store.unread.markRead(userId, target.id).catch((err: unknown) => console.error('[read:mark]', err));
   });
 
   // O apelido: o nome que os outros veem. O nome da conta (o de entrar) não muda.
@@ -62,7 +62,7 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
     if (!limits.rename.take(userId)) return ack(TOO_FAST);
     let result;
     try {
-      result = await store.setNickname(userId, req.name);
+      result = await store.accounts.setNickname(userId, req.name);
     } catch (err) {
       return ack(storageError('account:rename', err));
     }
@@ -100,7 +100,7 @@ function setStatus(io: IO, store: Store, userId: Id, status: PresenceStatus): vo
 function audienceOf(store: Store, userId: Id): string[] {
   return [
     ...store.spacesForUser(userId).map((space) => rooms.space(space.id)),
-    ...store.directsFor(userId).map((c) => rooms.user(otherParticipant(c, userId))),
+    ...store.conversations.listFor(userId).map((c) => rooms.user(otherParticipant(c, userId))),
   ];
 }
 

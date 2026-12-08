@@ -182,7 +182,7 @@ export async function startServer(
     const invalid = () => next(Object.assign(new Error('Sessão inválida. Entre de novo.'), { data: { code: INVALID_SESSION } }));
     if (typeof token !== 'string' || token.length < 16) return invalid();
     store
-      .userForSession(token)
+      .accounts.userForSession(token)
       .then(async (user) => {
         if (!user) return invalid();
         if ((openSockets.get(user.id) ?? 0) >= MAX_SOCKETS_PER_USER) {
@@ -287,7 +287,7 @@ async function handleLogin(
   }
 
   // Nome livre = conta nova: o limite de contas novas protege o banco de um programa criando milhares delas.
-  if (counted && !store.accountExists(name) && !(limits.newAccountByAddress.take(address) && limits.newAccountAnywhere.take('todos'))) {
+  if (counted && !store.accounts.exists(name) && !(limits.newAccountByAddress.take(address) && limits.newAccountAnywhere.take('todos'))) {
     return sendLogin(res, 429, {
       ok: false,
       code: 'rate_limited',
@@ -309,7 +309,7 @@ async function handleLogin(
   // A tentativa conta antes de conferir o PIN, para pedidos em paralelo não escaparem do bloqueio.
   throttle.recordFailure(key);
   try {
-    const result = await store.login(name, pin);
+    const result = await store.accounts.login(name, pin);
     if (result.status === 'reserved_name') {
       throttle.forgive(key);
       return sendLogin(res, 403, { ok: false, code: 'reserved_name', error: 'Esse nome é reservado. Escolha outro.' });

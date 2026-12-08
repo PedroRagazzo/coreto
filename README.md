@@ -318,7 +318,8 @@ coreto/
 │   └── src/
 │       ├── index.ts         Processo: banco, dados de demonstração e encerramento
 │       ├── app.ts           HTTP (login, anexos) + socket.io + autenticação (startServer)
-│       ├── store.ts         Estrutura em memória + leituras e escritas no banco
+│       ├── store.ts         Estrutura em memória e quem pode o quê (membros, permissões, espaços, canais)
+│       ├── store/           O que se lê e grava no banco, um assunto por arquivo (contas, mensagens, sons...)
 │       ├── uploads.ts       POST/GET /uploads, pasta dos arquivos e limpeza
 │       ├── images.ts        Reconhece PNG/JPEG/GIF/WebP pelo conteúdo e lê as dimensões
 │       ├── turn.ts          Servidores ICE e credenciais TURN temporárias
@@ -433,7 +434,7 @@ conta (o de entrar) e o PIN não mudam. Vazio, ou igualzinho ao nome da conta, t
 
 - A coluna `User.nickname` guarda o apelido; `User.displayName` segue sendo o nome da conta, como foi digitado ao criá-la.
   O servidor mantém na memória os dois: o `User` que vai aos clientes traz o apelido (quando há) em `displayName`, e o nome da
-  conta fica no `Store` (`accountNameOf`), que a pessoa recebe em `session:ready.accountName`.
+  conta fica no `Store` (`store.accounts.nameOf`), que a pessoa recebe em `session:ready.accountName`.
 - O **administrador geral** (`SUPER_ADMIN_NAMES`) e a existência de uma conta valem pelo nome da conta, nunca pelo apelido:
   trocar o próprio apelido não tira o poder de ninguém, e ficar com o nome de um administrador não dá poder nenhum.
 - Ninguém pode ficar com o nome da conta de outra pessoa (nem do robô) nem com o apelido dela, e uma conta nova não pode nascer

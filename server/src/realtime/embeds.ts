@@ -17,7 +17,7 @@ export function registerEmbeds(socket: AppSocket, store: Store, embeds: EmbedSer
     if (!limits.linkPreview.take(userId)) return ack({ ok: false, error: 'Devagar: muitos pedidos seguidos.' });
     if (typeof req?.messageId !== 'string' || typeof req.url !== 'string') return ack({ ok: true, data: null });
     try {
-      const message = await store.findMessage(req.messageId);
+      const message = await store.messages.find(req.messageId);
       const readable = message && messageTarget(store, userId, message.channelId, 'read');
       // Só o primeiro link da mensagem, exatamente como está escrito nela.
       if (!message || !readable || firstLink(message.content) !== req.url) return ack({ ok: true, data: null });

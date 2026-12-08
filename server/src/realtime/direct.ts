@@ -44,7 +44,7 @@ export function registerDirect(socket: AppSocket, store: Store, limits: RateLimi
     // A conversa só aparece para o outro lado quando a primeira mensagem chegar.
     try {
       // Com a máscara, quem pede não descobre por aqui quem está online nem quando chegou uma mensagem escondida.
-      const conversation = await store.directAsSeenBy(userId, await store.directBetween(userId, target.id));
+      const conversation = await store.conversations.asSeenBy(userId, await store.conversations.between(userId, target.id));
       ack({ ok: true, data: directPayloadSeenBy(store, userId, conversation) });
     } catch (err) {
       ack(storageError('dm:open', err));

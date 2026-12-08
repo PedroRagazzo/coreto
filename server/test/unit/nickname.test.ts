@@ -150,8 +150,8 @@ describe('apelido', () => {
   it('o usuário (o nome para entrar) continua o mesmo', async () => {
     const ana = await inSpace('ana');
     ok(await ana.emitWithAck('account:rename', { name: 'Aninha' }));
-    expect(store.accountExists('Ana')).toBe(true);
-    expect(store.accountExists('Aninha')).toBe(false);
+    expect(store.accounts.exists('Ana')).toBe(true);
+    expect(store.accounts.exists('Aninha')).toBe(false);
   });
 
   it('esvaziar o apelido volta ao nome da conta, com as letras de quando ela foi criada', async () => {
@@ -192,8 +192,8 @@ describe('apelido', () => {
   it('um nome de conta nova não pode ser igual ao apelido de alguém', async () => {
     const ana = await inSpace('ana');
     ok(await ana.emitWithAck('account:rename', { name: 'Fulano' }));
-    expect(await store.login('fulano', '1234')).toEqual({ status: 'reserved_name' });
-    expect(await store.login('  FULANO ', '1234')).toEqual({ status: 'reserved_name' });
+    expect(await store.accounts.login('fulano', '1234')).toEqual({ status: 'reserved_name' });
+    expect(await store.accounts.login('  FULANO ', '1234')).toEqual({ status: 'reserved_name' });
   });
 
   it('o administrador geral continua sendo pelo nome da conta, não pelo apelido', async () => {
@@ -215,8 +215,8 @@ describe('apelido', () => {
     ok(await ana.emitWithAck('account:rename', { name: 'Aninha' }));
     const reloaded = await Store.load(database.db);
     expect(reloaded.users.get('ana')?.displayName).toBe('Aninha');
-    expect(reloaded.accountExists('Ana')).toBe(true);
-    expect(reloaded.accountExists('Aninha')).toBe(false);
+    expect(reloaded.accounts.exists('Ana')).toBe(true);
+    expect(reloaded.accounts.exists('Aninha')).toBe(false);
     expect(reloaded.users.get('bruno')?.displayName).toBe('Bruno');
   });
 

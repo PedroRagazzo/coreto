@@ -15,7 +15,8 @@ import {
 } from '../../../shared/src/protocol.js';
 import { hiddenFromMask } from '../mask.js';
 import { TOO_FAST, type RateLimits } from '../rate-limit.js';
-import { AttachmentUnavailableError, type Store } from '../store.js';
+import type { Store } from '../store.js';
+import { AttachmentUnavailableError } from '../store/messages.js';
 import type { UploadDir } from '../uploads.js';
 import { directPayload, directPayloadSeenBy, otherParticipant, participantRooms } from './direct.js';
 import { bumpUnread } from './unread.js';
@@ -63,7 +64,7 @@ function mentionTargets(store: Store, target: MessageTarget, content: string, au
 /** Manda a cada pessoa o novo total de menções não vistas no canal. */
 async function notifyMentions(io: IO, store: Store, userIds: Id[], channel: Channel): Promise<void> {
   for (const userId of new Set(userIds)) {
-    const count = await store.mentionCount(userId, channel.id);
+    const count = await store.mentions.count(userId, channel.id);
     io.to(rooms.user(userId)).emit('mentions:update', { channelId: channel.id, spaceId: channel.spaceId, count });
   }
 }
@@ -111,7 +112,7 @@ export function registerChat(
     const before = typeof req.before === 'string' ? req.before : undefined;
     const after = typeof req.after === 'string' ? req.after : undefined;
     try {
-      ack({ ok: true, data: await store.history(target.id, { before, after }, limit, store.maskViewOf(userId)) });
+      ack({ ok: true, data: await store.messages.history(target.id, { before, after }, limit, store.maskViewOf(userId)) });
     } catch (err) {
       ack(storageError('channel:history', err));
     }
@@ -131,7 +132,7 @@ export function registerChat(
     let repliedAuthor: Id | null = null;
     if (replyToId) {
       try {
-        repliedAuthor = await store.authorOfMessageIn(target.id, replyToId);
+        repliedAuthor = await store.messages.authorIn(target.id, replyToId);
       } catch (err) {
         return ack(storageError('message:send', err));
       }
@@ -141,7 +142,7 @@ export function registerChat(
 
     let message;
     try {
-      message = await store.addMessage(target.id, userId, valid.content, { attachmentIds, mentions, replyToId });
+      message = await store.messages.add(target.id, userId, valid.content, { attachmentIds, mentions, replyToId });
     } catch (err) {
       if (err instanceof AttachmentUnavailableError) return ack({ ok: false, error: err.message });
       return ack(storageError('message:send', err));
@@ -158,7 +159,7 @@ export function registerChat(
 
   /** A mensagem e onde ela está, se o usuário ainda puder ler esse lugar. */
   const locate = async (messageId: unknown) => {
-    const message = typeof messageId === 'string' ? await store.findMessage(messageId) : null;
+    const message = typeof messageId === 'string' ? await store.messages.find(messageId) : null;
     const target = message ? messageTarget(store, userId, message.channelId, 'read') : null;
     if (!message || !target || hiddenFromMask(store.maskViewOf(userId), message)) return null;
     return { message, target };
@@ -179,9 +180,9 @@ export function registerChat(
       const found = await locate(req?.messageId);
       if (!found) return ack({ ok: false, error: 'Mensagem não encontrada.' });
       const { message, target } = found;
-      const result = await store.toggleReaction(message.id, userId, req.emoji, MAX_REACTION_KINDS);
+      const result = await store.reactions.toggle(message.id, userId, req.emoji, MAX_REACTION_KINDS);
       if (result === 'full') return ack({ ok: false, error: `Esta mensagem já tem ${MAX_REACTION_KINDS} emojis diferentes.` });
-      const reactions = await store.reactionsOf(message.id);
+      const reactions = await store.reactions.of(message.id);
       const changed = { channelId: message.channelId, messageId: message.id, reactions };
       io.to(audienceOf(target)).emit('message:reactions', changed);
       echoToMasked(io, store, userId, 'message:reactions', changed);
@@ -198,12 +199,12 @@ export function registerChat(
     target: MessageTarget,
     ack: (res: { ok: true; data: Message } | { ok: false; error: string }) => void,
     content: string,
-    extra: NonNullable<Parameters<Store['addMessage']>[3]>,
+    extra: NonNullable<Parameters<Store['messages']['add']>[3]>,
   ) => {
     const mentions = mentionTargets(store, target, content, userId);
     let message;
     try {
-      message = await store.addMessage(target.id, userId, content, { ...extra, mentions });
+      message = await store.messages.add(target.id, userId, content, { ...extra, mentions });
     } catch (err) {
       return ack(storageError('poll:create', err));
     }
@@ -253,7 +254,7 @@ export function registerChat(
       const found = await locate(req.messageId);
       const target = found ? messageTarget(store, userId, found.message.channelId, 'write') : null;
       if (!found || !target) return ack({ ok: false, error: 'Você não pode fixar mensagens aqui.' });
-      const result = await store.setPinned(found.message, userId, req.pinned, MAX_PINS_PER_CHANNEL);
+      const result = await store.messages.setPinned(found.message, userId, req.pinned, MAX_PINS_PER_CHANNEL);
       if (result === 'full') return ack({ ok: false, error: `Já há ${MAX_PINS_PER_CHANNEL} mensagens fixadas aqui. Desafixe uma antes.` });
       if (result.pinnedAt !== found.message.pinnedAt) {
         const changed = { channelId: result.channelId, messageId: result.id, pinnedAt: result.pinnedAt, pinnedById: result.pinnedById };
@@ -272,7 +273,7 @@ export function registerChat(
     const target = messageTarget(store, userId, req?.channelId, 'read');
     if (!target) return ack({ ok: false, error: 'Canal indisponível.' });
     try {
-      ack({ ok: true, data: await store.pinnedMessages(target.id, MAX_PINS_PER_CHANNEL, store.maskViewOf(userId)) });
+      ack({ ok: true, data: await store.messages.pinned(target.id, MAX_PINS_PER_CHANNEL, store.maskViewOf(userId)) });
     } catch (err) {
       ack(storageError('pins:list', err));
     }
@@ -286,7 +287,7 @@ export function registerChat(
       if (!found?.message.poll) return ack({ ok: false, error: 'Enquete não encontrada.' });
       if (typeof req.optionId !== 'string') return ack({ ok: false, error: 'Opção não encontrada.' });
       const { message, target } = found;
-      const poll = await store.toggleVote(message.id, req.optionId, userId);
+      const poll = await store.polls.toggleVote(message.id, req.optionId, userId);
       if (poll === 'closed') return ack({ ok: false, error: 'Esta enquete já foi encerrada.' });
       if (poll === 'unknown') return ack({ ok: false, error: 'Opção não encontrada.' });
       announcePoll(target, { channelId: message.channelId, messageId: message.id, poll });
@@ -309,7 +310,7 @@ export function registerChat(
       if (message.authorId !== userId && !moderates) {
         return ack({ ok: false, error: 'Só quem criou a enquete pode encerrá-la.' });
       }
-      const poll = await store.closePoll(message.id);
+      const poll = await store.polls.close(message.id);
       if (!poll) return ack({ ok: false, error: 'Enquete não encontrada.' });
       announcePoll(target, { channelId: message.channelId, messageId: message.id, poll });
       ack({ ok: true, data: null });
@@ -326,7 +327,7 @@ export function registerChat(
       if (!found?.message.roulette) return ack({ ok: false, error: 'Roleta não encontrada.' });
       const { message, target } = found;
       // Sorteio com o gerador criptográfico do servidor: ninguém escolhe nem prevê o resultado.
-      const roulette = await store.spinRoulette(message.id, userId, (count) => randomInt(count));
+      const roulette = await store.polls.spinRoulette(message.id, userId, (count) => randomInt(count));
       if (roulette === 'already') return ack({ ok: false, error: 'Esta roleta já foi girada.' });
       if (roulette === 'unknown') return ack({ ok: false, error: 'Roleta não encontrada.' });
       const spun = { channelId: message.channelId, messageId: message.id, roulette };
@@ -359,7 +360,7 @@ export function registerChat(
       const after = mentionTargets(store, target, valid.content, userId);
       const added = after.filter((id) => !before.includes(id));
       const removed = before.filter((id) => !after.includes(id));
-      const updated = await store.editMessage(
+      const updated = await store.messages.edit(
         message.id,
         valid.content,
         target.kind === 'channel' ? { channelId: target.id, added, removed } : undefined,
@@ -388,8 +389,8 @@ export function registerChat(
       if (message.authorId !== userId && !moderates) {
         return ack({ ok: false, error: 'Você só pode apagar as suas mensagens.' });
       }
-      const mentioned = await store.mentionedIn(message.id);
-      await store.deleteMessage(message.id);
+      const mentioned = await store.mentions.inMessage(message.id);
+      await store.messages.delete(message.id);
       const gone = { channelId: message.channelId, messageId: message.id };
       io.to(audienceOf(target)).emit('message:deleted', gone);
       echoToMasked(io, store, userId, 'message:deleted', gone);
@@ -420,7 +421,7 @@ export function registerChat(
     try {
       const found = await locate(req?.messageId);
       if (!found) return ack({ ok: false, error: 'Mensagem não encontrada.' });
-      const context = await store.context(found.message, undefined, store.maskViewOf(userId));
+      const context = await store.messages.context(found.message, undefined, store.maskViewOf(userId));
       ack({ ok: true, data: { channelId: found.message.channelId, ...context } });
     } catch (err) {
       ack(storageError('message:context', err));
@@ -443,7 +444,7 @@ export function registerChat(
     const scope = (req?.scope ?? {}) as Partial<Record<'spaceId' | 'directId', unknown>>;
     let where: { channelIds: Id[] } | { directId: Id };
     if (typeof scope.directId === 'string') {
-      const conversation = store.directFor(userId, scope.directId);
+      const conversation = store.conversations.find(userId, scope.directId);
       if (!conversation) return ack({ ok: false, error: 'Conversa indisponível.' });
       where = { directId: conversation.id };
     } else if (typeof scope.spaceId === 'string' && store.member(scope.spaceId, userId)) {
@@ -461,7 +462,7 @@ export function registerChat(
 
     try {
       const view = store.maskViewOf(userId);
-      ack({ ok: true, data: await store.search({ ...where, words, authorId, has, before }, SEARCH_PAGE_SIZE, view) });
+      ack({ ok: true, data: await store.messages.search({ ...where, words, authorId, has, before }, SEARCH_PAGE_SIZE, view) });
     } catch (err) {
       ack(storageError('message:search', err));
     }
@@ -474,7 +475,7 @@ export function registerChat(
     const channel = typeof req?.channelId === 'string' ? store.channels.get(req.channelId) : undefined;
     if (!channel) return;
     try {
-      await store.clearMentions(userId, channel.id);
+      await store.mentions.clear(userId, channel.id);
     } catch (err) {
       return logError('mentions:ack')(err);
     }
