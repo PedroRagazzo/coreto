@@ -1,7 +1,7 @@
 // O bot de música como participante de uma sala de voz. A chamada é ponto a ponto (cada pessoa liga
 // para cada outra), então o bot precisa fazer o mesmo que um navegador: uma conexão WebRTC com cada
 // pessoa da sala, negociada pelos mesmos sinais (`voice:signal`) e pela mesma regra de colisão
-// ("perfect negotiation", como em client/src/lib/voice.ts). Só envia áudio: um fluxo único,
+// ("perfect negotiation", como em client/src/lib/voice/manager.ts). Só envia áudio: um fluxo único,
 // alimentado quadro a quadro, compartilhado por todas as conexões.
 
 import { IceRecovery } from '../../../shared/src/ice-recovery.js';

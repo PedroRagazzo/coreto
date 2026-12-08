@@ -39,7 +39,7 @@ export function makeHuman(
 
   const track = (pc as unknown as { ontrack: ((e: { track: unknown; streams: unknown[] }) => void) | null });
   track.ontrack = ({ track: remote, streams: [stream] }) => {
-    // Como o cliente (client/src/lib/voice.ts): faixa sem fluxo associado é ignorada, e o navegador não toca o som.
+    // Como o cliente (client/src/lib/voice/manager.ts): faixa sem fluxo associado é ignorada, e o navegador não toca o som.
     if (!stream) return;
     const sink = new sinkApi.RTCAudioSink(remote);
     sink.ondata = (d) => {

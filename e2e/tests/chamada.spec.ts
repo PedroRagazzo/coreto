@@ -100,6 +100,30 @@ test.describe('chamada de voz', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('a câmera chega a quem entra depois, some ao desligar e volta ao religar', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    // O Bruno liga a câmera (a falsa do navegador) antes de a Ana chegar.
+    await joinCall(bruno.page);
+    await bruno.page.getByRole('button', { name: 'Câmera', exact: true }).first().click();
+    await joinCall(ana.page);
+
+    const video = ana.page.getByRole('list', { name: 'Pessoas na chamada' }).getByRole('listitem').filter({ hasText: bruno.name }).locator('video');
+    const width = () => video.evaluate((v: HTMLVideoElement) => v.videoWidth);
+    await expect.poll(width, { timeout: 20_000 }).toBeGreaterThan(0);
+
+    await bruno.page.getByRole('button', { name: 'Câmera', exact: true }).first().click();
+    await expect(video).toHaveCount(0);
+
+    await bruno.page.getByRole('button', { name: 'Câmera', exact: true }).first().click();
+    await expect.poll(width, { timeout: 20_000 }).toBeGreaterThan(0);
+    // Religada, a imagem anda de verdade (não é o último quadro de antes).
+    const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+    const before = await time();
+    await expect.poll(time).toBeGreaterThan(before + 0.5);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
   test('o anel de quem fala aparece e some na hora, sem animação repintando a tela a cada fala', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
     await joinCall(ana.page);

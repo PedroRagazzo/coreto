@@ -344,7 +344,7 @@ coreto/
     │   ├── effects.ts                Não lidas, título da janela e sincronia da voz
     │   └── provider.tsx, context.ts  O `RealtimeProvider`, `useRealtime` e o que as ações compartilham
     ├── state/selectors.ts
-    ├── lib/voice.ts         Malha WebRTC (voz e tela) + medidor de quem está falando
+    ├── lib/voice/           Voz, câmera e tela: manager.ts é a chamada; o resto, um assunto por arquivo (ver index.ts)
     ├── lib/uploads.ts       Envio de anexos (imagens e arquivos) com progresso
     ├── lib/socket.ts, identity.ts, format.ts
     └── components/
@@ -794,7 +794,7 @@ ruim quando metade ou mais delas está ruim para você, aí o problema provavelm
 
 A malha funciona bem até umas 5 a 8 pessoas por sala, porque cada participante envia o áudio para todos os outros.
 Para salas maiores, e para impor `SPEAK` no servidor, troque por um SFU (mediasoup, LiveKit ou Janus):
-o protocolo de `voice:join` / `voice:signal` já isola essa troca em `server/src/realtime/voice.ts` e `client/src/lib/voice.ts`.
+o protocolo de `voice:join` / `voice:signal` já isola essa troca em `server/src/realtime/voice.ts` e `client/src/lib/voice/`.
 
 ### Quadro de som
 
@@ -865,7 +865,7 @@ O vídeo só vai para quem escolheu assistir, o que economiza a banda de quem tr
 `streaming` e `watching` de cada participante (`stream:start`, `stream:stop`, `stream:watch`, `stream:unwatch`) e quem
 transmite lê essa lista. Cada pessoa que assiste ganha um transceptor de vídeo na conexão direta (uma renegociação na
 primeira vez); depois, parar e voltar a assistir só troca a faixa (`replaceTrack`), sem renegociar. Como qualquer lado
-pode renegociar, `client/src/lib/voice.ts` usa o padrão "perfect negotiation" do WebRTC para resolver ofertas
+pode renegociar, `client/src/lib/voice/manager.ts` usa o padrão "perfect negotiation" do WebRTC para resolver ofertas
 simultâneas. A permissão `STREAM` controla quem pode transmitir; o `@everyone` a tem por padrão.
 
 **Conexão que cai.** Numa troca de Wi-Fi para 4G a conexão com cada pessoa passa por `disconnected` e só depois, às

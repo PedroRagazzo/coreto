@@ -1,5 +1,5 @@
 // Transmissão de tela pelo servidor de mídia (LiveKit): quem transmite envia uma cópia só do vídeo e
-// o servidor a reparte, em vez de uma cópia por espectador como na malha P2P (voice.ts).
+// o servidor a reparte, em vez de uma cópia por espectador como na malha P2P (voice/).
 //
 // Só a tela passa por aqui. A voz e a câmera continuam P2P. A sala do LiveKit é a sala de voz, e a
 // identidade de cada pessoa nela é o id do usuário. Quem entra não recebe nada sozinho: só assina
