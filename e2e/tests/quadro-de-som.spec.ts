@@ -211,3 +211,119 @@ test.describe('volume de cada som', () => {
     await ana.context.close();
   });
 });
+
+/** Um WAV mono (8 kHz, 16 bits) de `seconds` segundos, mudo menos entre `from` e `to`, onde há um tom. */
+function toneBetweenWav(seconds: number, from: number, to: number): Buffer {
+  const rate = 8000;
+  const data = Buffer.alloc(rate * seconds * 2);
+  for (let i = rate * from; i < rate * to; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 24000), i * 2);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+/** O volume médio (0 a 32767) de um pedaço de um WAV mono de 16 bits a 48 kHz, entre os segundos `from` e `to`. */
+function loudness(wav: Buffer, from: number, to: number): number {
+  let sum = 0;
+  const first = Math.round(from * 48000);
+  const last = Math.round(to * 48000);
+  for (let i = first; i < last; i++) sum += Math.abs(wav.readInt16LE(44 + i * 2));
+  return sum / (last - first);
+}
+
+async function openBoard(browser: Parameters<typeof openPerson>[0], name: string) {
+  const person = await openPerson(browser, name);
+  await joinCall(person.page);
+  await person.page.getByRole('button', { name: 'Quadro de som' }).click();
+  return { ...person, dialog: person.page.getByRole('dialog', { name: 'Quadro de som' }) };
+}
+
+test.describe('cortar o áudio antes de enviar', () => {
+  test('sobe só o trecho escolhido, que dá para ouvir antes', async ({ browser }) => {
+    const { page, context, dialog } = await openBoard(browser, 'Ana');
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'longo.wav', mimeType: 'audio/wav', buffer: toneBetweenWav(20, 2, 5) });
+    const start = dialog.getByRole('textbox', { name: 'Início' });
+    const end = dialog.getByRole('textbox', { name: 'Fim' });
+    await expect(end).toHaveValue('0:20.0');
+
+    await start.fill('2');
+    await start.press('Enter');
+    await end.fill('0:05');
+    await end.press('Enter');
+    await expect(start).toHaveValue('0:02.0');
+    await expect(dialog.getByText('Vai só o trecho escolhido: 3 s.')).toBeVisible();
+
+    // A escuta toca só o trecho e para sozinha no fim dele.
+    await dialog.getByRole('button', { name: 'Ouvir o trecho' }).click();
+    await expect(dialog.getByRole('button', { name: 'Parar a escuta' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Ouvir o trecho' })).toBeVisible({ timeout: 6_000 });
+
+    await dialog.getByRole('textbox', { name: 'Nome do som' }).fill('Pedaço');
+    const sent = page.waitForResponse((res) => res.url().endsWith('/sounds') && res.request().method() === 'POST');
+    await dialog.getByRole('button', { name: 'Acrescentar' }).click();
+    const { clip } = (await (await sent).json()) as { clip: { id: string; size: number } };
+    await expect(dialog.getByRole('button', { name: 'Pedaço', exact: true })).toBeVisible();
+
+    // 3 s mono a 48 kHz, 16 bits, e é o pedaço certo: tem som do começo ao fim (o original só tinha entre 2 s e 5 s).
+    expect(clip.size).toBe(44 + 3 * 48000 * 2);
+    const wav = await (await page.request.get(`/sounds/${clip.id}`)).body();
+    for (const [from, to] of [[0.05, 0.15], [1.4, 1.6], [2.85, 2.95]]) expect(loudness(wav, from!, to!)).toBeGreaterThan(10_000);
+    await context.close();
+  });
+
+  test('as pontas também se movem com o mouse e com o teclado, e dá para voltar ao áudio todo', async ({ browser }) => {
+    const { page, context, dialog } = await openBoard(browser, 'Bia');
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'sino.wav', mimeType: 'audio/wav', buffer: silentWav(10) });
+    const startHandle = dialog.getByRole('slider', { name: 'Início do trecho' });
+    const endHandle = dialog.getByRole('slider', { name: 'Fim do trecho' });
+    await expect(endHandle).toHaveAttribute('aria-valuetext', '0:10.0');
+
+    const left = (await startHandle.boundingBox())!;
+    const right = (await endHandle.boundingBox())!;
+    const y = right.y + right.height / 2;
+    await page.mouse.move(right.x + right.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move((left.x + right.x + right.width) / 2, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(endHandle).toHaveAttribute('aria-valuenow', /^(4\.9|5|5\.1)$/);
+
+    await startHandle.press('Shift+ArrowRight');
+    await startHandle.press('ArrowRight');
+    await expect(startHandle).toHaveAttribute('aria-valuetext', '0:01.1');
+    await dialog.getByRole('button', { name: 'Usar o áudio todo' }).click();
+    await expect(startHandle).toHaveAttribute('aria-valuetext', '0:00.0');
+    await expect(endHandle).toHaveAttribute('aria-valuetext', '0:10.0');
+    await context.close();
+  });
+
+  test('um arquivo grande demais entra cortado, e o que não é áudio é recusado ao escolher', async ({ browser }) => {
+    const { context, dialog } = await openBoard(browser, 'Caio');
+    const input = dialog.locator('input[type=file]');
+    await input.setInputFiles({ name: 'nota.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('isto não é um áudio de verdade') });
+    await expect(dialog.getByRole('alert')).toContainText('não é um áudio');
+
+    // 3 min estéreo a 16 kHz: uns 11 MB, mais do que o quadro aceita.
+    await input.setInputFiles({ name: 'show.wav', mimeType: 'audio/wav', buffer: leftToneWav(180, 440) });
+    await expect(dialog.getByText('O arquivo passa de 10 MB. Cortado, um som pode ter até 54 segundos.')).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Nome do som' }).fill('Refrão');
+    await expect(dialog.getByRole('button', { name: 'Acrescentar' })).toBeDisabled();
+
+    const end = dialog.getByRole('textbox', { name: 'Fim' });
+    await end.fill('0:08');
+    await end.press('Enter');
+    await dialog.getByRole('button', { name: 'Acrescentar' }).click();
+    await expect(dialog.getByRole('button', { name: 'Refrão', exact: true })).toBeVisible();
+    await context.close();
+  });
+});

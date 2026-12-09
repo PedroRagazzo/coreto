@@ -1,14 +1,16 @@
 import type { SoundClip } from '@shared/models';
-import { cleanSoundEmoji, cleanSoundName, MAX_SOUND_NAME, MAX_SOUNDS_PER_SPACE } from '@shared/sounds';
+import { cleanSoundEmoji, cleanSoundName, MAX_SOUND_BYTES, MAX_SOUND_NAME, MAX_SOUNDS_PER_SPACE } from '@shared/sounds';
+import { encodeWav, isWhole, maxCutSeconds, wavSize, type Selection } from '@shared/trim';
 import { Check, Keyboard, Music2, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatKeybind, sameKeys } from '../lib/keybinds';
 import { SOUND_GAIN_RANGE } from '../lib/settings';
-import { SOUNDBOARD_VOLUME_KEY } from '../lib/soundboard';
+import { openSound, SOUNDBOARD_VOLUME_KEY } from '../lib/soundboard';
 import { useKeybindRecorder } from '../lib/useKeybindRecorder';
 import { useRealtime } from '../state/realtime';
 import { useSettings } from '../state/settings';
 import { fieldClass, Modal } from './Modal';
+import { SoundTrimmer } from './SoundTrimmer';
 
 /** O alvo da gravação quando o atalho é o de parar os sons (nenhum som tem esse id). */
 const STOP_TARGET = ':parar';
@@ -387,18 +389,56 @@ function AddSound({ spaceId }: { spaceId: string }) {
   const [emoji, setEmoji] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** O áudio já aberto e o trecho escolhido dele. */
+  const [source, setSource] = useState<{ buffer: AudioBuffer; selection: Selection } | null>(null);
+  /** O último arquivo escolhido: um anterior que termine de abrir depois não vale. */
+  const latest = useRef<File | null>(null);
 
   const cleanName = cleanSoundName(name);
   const cleanEmoji = cleanSoundEmoji(emoji);
 
+  /** Com o trecho menor que o áudio, vai um WAV só do trecho; com o áudio todo, o arquivo como veio. */
+  const cut = source !== null && !isWhole(source.selection, source.buffer.duration);
+  const size = source && cut ? wavSize(source.selection, source.buffer.sampleRate, source.buffer.numberOfChannels) : (file?.size ?? 0);
+  const tooBig = source !== null && size > MAX_SOUND_BYTES;
+  const longestCut = source ? Math.floor(maxCutSeconds(MAX_SOUND_BYTES, source.buffer.sampleRate, source.buffer.numberOfChannels)) : 0;
+
+  function pick(picked: File | null) {
+    latest.current = picked;
+    setError(null);
+    setFile(picked);
+    setSource(null);
+    if (!picked) return;
+    if (!name) setName(nameFromFile(picked));
+    openSound(picked).then(
+      (buffer) => {
+        if (latest.current === picked) setSource({ buffer, selection: { start: 0, end: buffer.duration } });
+      },
+      (problem: unknown) => {
+        if (latest.current !== picked) return;
+        setFile(null);
+        setError(problem instanceof Error ? problem.message : 'Não foi possível abrir o áudio.');
+      },
+    );
+  }
+
+  /** O que vai ser enviado. */
+  function chosen(original: File): File {
+    if (!source || !cut) return original;
+    const { buffer, selection } = source;
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+    return new File([encodeWav(channels, buffer.sampleRate, selection)], 'trecho.wav', { type: 'audio/wav' });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!file || !cleanName || busy) return;
+    if (!file || !source || !cleanName || busy || tooBig) return;
     setBusy(true);
-    const err = await actions.addSound(spaceId, file, cleanName, cleanEmoji);
+    const err = await actions.addSound(spaceId, chosen(file), cleanName, cleanEmoji);
     setBusy(false);
     if (err) return setError(err);
     setFile(null);
+    setSource(null);
     setName('');
     setEmoji('');
     setError(null);
@@ -418,13 +458,28 @@ function AddSound({ spaceId }: { spaceId: string }) {
             onChange={(e) => {
               const picked = e.target.files?.[0] ?? null;
               e.target.value = '';
-              setError(null);
-              setFile(picked);
-              if (picked && !name) setName(nameFromFile(picked));
+              pick(picked);
             }}
           />
         </label>
       </div>
+      {file && !source && <p className="mt-2 text-sm text-muted">Abrindo o áudio…</p>}
+      {source && (
+        <>
+          <SoundTrimmer
+            key={file?.name}
+            buffer={source.buffer}
+            selection={source.selection}
+            onChange={(selection) => setSource({ buffer: source.buffer, selection })}
+          />
+          {tooBig && (
+            <p className="mt-2 text-sm text-idle">
+              {cut ? 'Esse trecho passa do tamanho máximo.' : `O arquivo passa de ${MAX_SOUND_BYTES / 1024 / 1024} MB.`} Cortado, um som pode ter até{' '}
+              {longestCut} segundos.
+            </p>
+          )}
+        </>
+      )}
       {file && (
         <div className="mt-2 flex gap-2">
           <input
@@ -445,7 +500,7 @@ function AddSound({ spaceId }: { spaceId: string }) {
           />
           <button
             type="submit"
-            disabled={!cleanName || busy}
+            disabled={!cleanName || !source || tooBig || busy}
             className="shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-strong disabled:opacity-50"
           >
             {busy ? 'Enviando…' : 'Acrescentar'}

@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-09',
+    title: 'Corte o áudio antes de mandar para o quadro de som',
+    items: [
+      {
+        title: 'Escolha só o pedaço que você quer',
+        text: 'Ao escolher um áudio no quadro de som, aparece o desenho dele. Arraste as pontas ou digite o início e o fim, toque em "Ouvir o trecho" para conferir e acrescente. Sem mexer nas pontas, vai o áudio inteiro, como antes.',
+      },
+      {
+        title: 'Serve até para arquivo grande',
+        text: 'Dá para abrir um áudio de até 50 MB e 15 minutos e mandar só um pedaço dele. O pedaço cortado pode ter até uns 54 segundos.',
+      },
+    ],
+  },
+  {
     id: '2026-12-07-2',
     title: 'Votação para pular à vista',
     items: [

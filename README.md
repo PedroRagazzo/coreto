@@ -802,6 +802,11 @@ espaço: um clique toca o som para todo mundo na chamada. Qualquer pessoa do esp
 M4A, **até 10 MB e sem limite de duração**, com um nome e, se quiser, um emoji; até 24 por espaço) e remove os que enviou; quem gerencia os canais
 remove qualquer um.
 
+- **Cortar antes de enviar:** ao escolher o arquivo aparece a onda (`client/src/components/SoundTrimmer.tsx`), com um
+  marcador em cada ponta, os campos de início e fim (`1:23.4` ou só segundos) e **Ouvir o trecho**, que toca só neste aparelho.
+  Com as pontas paradas vai o arquivo original. Cortado, o navegador manda um WAV de 16 bits só com o trecho, a 48 kHz e com
+  uma entrada e uma saída de 5 ms para o corte não estalar (`shared/src/trim.ts`). Por ser sem compressão, um corte vai até uns
+  54 s em estéreo (109 s em mono) para caber nos 10 MB. Para cortar, o arquivo pode ter até 50 MB e 15 minutos.
 - **Como a chamada ouve:** o site baixa o áudio e o toca **dentro do seu microfone** (`MicPipeline.playClip`): o som entra na
   mesma saída que vai para a chamada, então todo mundo o ouve como se viesse de você (o anel de "falando" acende), sem o
   servidor misturar nada. Quem toca sempre ouve o próprio som também (com caixa de som, o microfone pode repeti-lo).
