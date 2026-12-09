@@ -5,8 +5,6 @@
 Plataforma aberta de comunidades com chat em tempo real e salas de voz.
 Front-end em React + TypeScript + Tailwind CSS; tempo real em Node.js + socket.io; voz por WebRTC.
 
-**No ar:** https://coreto.hubdev.app · [baixar o app para Windows](https://github.com/PedroRagazzo/coreto/releases/latest)
-
 > [!WARNING]
 > **Protótipo: não use em produção.** O login é só nome + PIN de 4 dígitos, todo espaço é
 > público, e a voz não foi validada com muitas pessoas ou fora da rede local.
