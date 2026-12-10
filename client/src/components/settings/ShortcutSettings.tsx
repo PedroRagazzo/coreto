@@ -1,43 +1,47 @@
 import { Keyboard, X } from 'lucide-react';
 import { useState } from 'react';
 import { desktop } from '../../lib/desktop';
-import { formatKeybind, keybindActionName, sameKeys, toGlobalAccelerator, type KeybindAction } from '../../lib/keybinds';
+import {
+  assignKeybind,
+  formatKeybind,
+  KEYBIND_ACTION_LABELS,
+  keybindActionName,
+  takenNote,
+  toGlobalAccelerator,
+  type KeybindAction,
+} from '../../lib/keybinds';
 import { useKeybindRecorder } from '../../lib/useKeybindRecorder';
+import { useRealtime } from '../../state/realtime';
 import { useSettings } from '../../state/settings';
 import { useGlobalShortcutStatus, type GlobalStatus } from '../VoiceEffects';
 import { SettingsGroup } from './SettingsModal';
 
-const ROWS: { action: KeybindAction; label: string; description: string }[] = [
-  { action: 'mute', label: 'Ativar/desativar microfone', description: 'Liga e desliga o seu microfone na chamada.' },
-  {
-    action: 'deafen',
-    label: 'Ativar/desativar som',
-    description: 'Liga e desliga o som da chamada (desativar o som também muta o microfone).',
-  },
-  {
-    action: 'stopSounds',
-    label: 'Parar os sons',
-    description: 'Corta na hora os sons do quadro de som que você está tocando (o mesmo que o botão Parar).',
-  },
+const ROWS: { action: KeybindAction; description: string }[] = [
+  { action: 'mute', description: 'Liga e desliga o seu microfone na chamada.' },
+  { action: 'deafen', description: 'Liga e desliga o som da chamada (desativar o som também muta o microfone).' },
+  { action: 'stopSounds', description: 'Corta na hora os sons do quadro de som que você está tocando (o mesmo que o botão Parar).' },
 ];
 
 export function ShortcutSettings() {
   const { settings, update } = useSettings();
   const status = useGlobalShortcutStatus();
-  const [message, setMessage] = useState<string | null>(null);
+  const { state } = useRealtime();
+  /** Aviso de que um atalho mudou de dono. */
+  const [note, setNote] = useState<string | null>(null);
   const keybinds = settings.keybinds;
   const canGlobal = Boolean(desktop?.setKeyBinds || desktop?.setGlobalShortcuts);
   /** O app tem o leitor de teclado: qualquer combinação vale em qualquer programa, inclusive jogos em tela cheia. */
   const watcher = Boolean(desktop?.setKeyBinds);
 
+  // Se a combinação já era de outro atalho (ou de um som), ela muda de dono sem perguntar; o aviso diz de quem saiu.
   const setBind = (action: KeybindAction, keys: string[] | null) => {
-    const others = [...ROWS.filter((row) => row.action !== action).map((row) => keybinds[row.action]), ...Object.values(settings.soundKeybinds)];
-    if (keys && others.some((other) => other && sameKeys(keys, other))) {
-      setMessage('Essa combinação já está em uso por outro atalho.');
-      return;
-    }
-    setMessage(null);
-    update((s) => ({ ...s, keybinds: { ...s.keybinds, [action]: keys } }));
+    const { taken } = assignKeybind(settings, { action }, keys);
+    const soundName = (id: string) => Object.values(state.sounds).flat().find((clip) => clip.id === id)?.name;
+    setNote(keys ? takenNote(keys, taken, soundName) : null);
+    update((s) => {
+      const { keybinds, soundKeybinds } = assignKeybind(s, { action }, keys);
+      return { ...s, keybinds, soundKeybinds };
+    });
   };
 
   return (
@@ -45,10 +49,10 @@ export function ShortcutSettings() {
       title="Atalhos de teclado"
       hint="Clique em Gravar e aperte a tecla ou as teclas juntas, como V ou Shift + V. Os atalhos só funcionam durante uma chamada."
     >
-      {ROWS.map(({ action, label, description }) => (
+      {ROWS.map(({ action, description }) => (
         <KeybindRow
           key={action}
-          label={label}
+          label={KEYBIND_ACTION_LABELS[action]}
           description={description}
           keys={keybinds[action]}
           global={canGlobal ? (status[keybindActionName(action)] ?? 'off') : null}
@@ -56,9 +60,9 @@ export function ShortcutSettings() {
           onChange={(keys) => setBind(action, keys)}
         />
       ))}
-      {message && (
-        <p role="alert" className="mt-2 text-sm text-dnd">
-          {message}
+      {note && (
+        <p role="status" className="mt-2 text-sm text-muted">
+          {note}
         </p>
       )}
       <p className="mt-4 text-xs text-faint">

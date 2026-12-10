@@ -100,7 +100,7 @@ test.describe('configurações de voz', () => {
 });
 
 test.describe('atalhos de teclado', () => {
-  test('grava o atalho de mutar, recusa o que já está em uso e remove', async ({ browser }) => {
+  test('grava o atalho de mutar, passa para outro o que já está em uso e remove', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
     const { page } = ana;
     await page.getByRole('button', { name: 'Configurações' }).click();
@@ -111,20 +111,22 @@ test.describe('atalhos de teclado', () => {
     await page.keyboard.press('Shift+KeyV');
     await expect(mute).toContainText('Shift + V');
 
-    // O mesmo atalho no outro botão é recusado.
+    // O mesmo atalho em outra ação passa para ela, sem perguntar.
     const deafen = page.locator('div.border-b', { hasText: 'Ativar/desativar som' });
     await deafen.getByRole('button', { name: 'Gravar' }).click();
     await page.keyboard.press('Shift+KeyV');
-    await expect(page.getByRole('alert')).toContainText('já está em uso');
-    await expect(deafen).toContainText('Sem atalho');
+    await expect(deafen).toContainText('Shift + V');
+    await expect(mute).toContainText('Sem atalho');
+    await expect(page.getByRole('status').filter({ hasText: 'saiu de' })).toHaveText('Shift + V saiu de “Ativar/desativar microfone”.');
 
     // Fica guardado ao recarregar e dá para remover.
     await page.reload();
     await page.getByRole('button', { name: 'Configurações' }).click();
     await page.getByRole('button', { name: 'Atalhos', exact: true }).click();
-    await expect(mute).toContainText('Shift + V');
-    await mute.getByRole('button', { name: /Remover o atalho de/ }).click();
+    await expect(deafen).toContainText('Shift + V');
     await expect(mute).toContainText('Sem atalho');
+    await deafen.getByRole('button', { name: /Remover o atalho de/ }).click();
+    await expect(deafen).toContainText('Sem atalho');
     await ana.context.close();
   });
 });

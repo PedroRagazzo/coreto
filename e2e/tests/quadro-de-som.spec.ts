@@ -97,13 +97,15 @@ test.describe('atalhos dos sons', () => {
     await page.keyboard.press('Shift+KeyU');
     await expect(palmas).toContainText('Shift + U');
 
-    // A mesma combinação em outro som é recusada.
+    // A mesma combinação em outro som passa para ele, sem perguntar, e sai do primeiro.
     const buzina = dialog.getByRole('listitem').filter({ hasText: 'Buzina' });
     await buzina.hover();
     await buzina.getByRole('button', { name: 'Dar um atalho do som Buzina' }).click();
     await page.keyboard.press('Shift+KeyU');
-    await expect(dialog.getByRole('alert')).toContainText('já está em uso');
-    await expect(buzina).not.toContainText('Shift + U');
+    await expect(buzina).toContainText('Shift + U');
+    await expect(palmas).not.toContainText('Shift + U');
+    await expect(dialog.getByRole('status')).toContainText('Shift + U saiu de “Palmas”.');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
 
     // Com o quadro fechado, o atalho toca o som (o áudio é baixado na primeira vez que toca).
     await dialog.getByRole('button', { name: 'Fechar' }).click();
@@ -115,9 +117,10 @@ test.describe('atalhos dos sons', () => {
     // Tirar o atalho some com a combinação do som.
     await page.getByRole('button', { name: 'Quadro de som' }).click();
     const again = page.getByRole('dialog', { name: 'Quadro de som' });
-    const row = again.getByRole('listitem').filter({ hasText: 'Palmas' });
+    await expect(again.getByRole('listitem').filter({ hasText: 'Palmas' })).not.toContainText('Shift + U');
+    const row = again.getByRole('listitem').filter({ hasText: 'Buzina' });
     await row.hover();
-    await row.getByRole('button', { name: 'Remover o atalho do som Palmas' }).click();
+    await row.getByRole('button', { name: 'Remover o atalho do som Buzina' }).click();
     await expect(row).not.toContainText('Shift + U');
     await ana.context.close();
   });

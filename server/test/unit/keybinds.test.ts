@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assignKeybind,
   formatKeybind,
   hasCommandModifier,
   isUsableKeybind,
@@ -182,3 +183,43 @@ describe('atalhos dos sons do quadro de som', () => {
   });
 });
 
+describe('dar um atalho que já está em uso', () => {
+  const current = {
+    keybinds: { mute: ['KeyM'], deafen: null, stopSounds: ['F13'] },
+    soundKeybinds: { palmas: ['Shift', 'KeyU'], buzina: ['F14'] },
+  };
+
+  it('tira a combinação do outro som e a dá ao novo, em qualquer ordem das teclas', () => {
+    const next = assignKeybind(current, { sound: 'buzina' }, ['KeyU', 'Shift']);
+    expect(next.soundKeybinds).toEqual({ buzina: ['KeyU', 'Shift'] });
+    expect(next.keybinds).toEqual(current.keybinds);
+    expect(next.taken).toEqual([{ sound: 'palmas' }]);
+    expect(current.soundKeybinds).toEqual({ palmas: ['Shift', 'KeyU'], buzina: ['F14'] }); // não mexe no original
+  });
+
+  it('vale também entre os sons e as ações (parar, microfone), nos dois sentidos', () => {
+    const toSound = assignKeybind(current, { sound: 'palmas' }, ['F13']);
+    expect(toSound.keybinds.stopSounds).toBeNull();
+    expect(toSound.soundKeybinds).toEqual({ palmas: ['F13'], buzina: ['F14'] });
+    expect(toSound.taken).toEqual([{ action: 'stopSounds' }]);
+
+    const toAction = assignKeybind(current, { action: 'deafen' }, ['F14']);
+    expect(toAction.keybinds).toEqual({ mute: ['KeyM'], deafen: ['F14'], stopSounds: ['F13'] });
+    expect(toAction.soundKeybinds).toEqual({ palmas: ['Shift', 'KeyU'] });
+    expect(toAction.taken).toEqual([{ sound: 'buzina' }]);
+  });
+
+  it('sem conflito (ou repetindo o próprio atalho) não tira nada de ninguém', () => {
+    expect(assignKeybind(current, { sound: 'palmas' }, ['Shift', 'KeyU']).taken).toEqual([]);
+    expect(assignKeybind(current, { action: 'mute' }, ['KeyM']).taken).toEqual([]);
+    expect(assignKeybind(current, { sound: 'novo' }, ['F15']).soundKeybinds).toEqual({ ...current.soundKeybinds, novo: ['F15'] });
+  });
+
+  it('com null só remove o atalho do alvo', () => {
+    expect(assignKeybind(current, { sound: 'buzina' }, null).soundKeybinds).toEqual({ palmas: ['Shift', 'KeyU'] });
+    const noMute = assignKeybind(current, { action: 'mute' }, null);
+    expect(noMute.keybinds).toEqual({ mute: null, deafen: null, stopSounds: ['F13'] });
+    expect(noMute.soundKeybinds).toEqual(current.soundKeybinds);
+    expect(noMute.taken).toEqual([]);
+  });
+});

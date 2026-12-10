@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-09-2',
+    title: 'Trocar atalho ficou mais fácil',
+    items: [
+      {
+        title: 'A tecla passa para o novo som',
+        text: 'Gravou num som uma tecla que já estava em uso? Ela passa na hora para o novo, sem recusar nem perguntar, e o anterior fica sem atalho. Um aviso mostra de onde ela saiu. Vale também para os atalhos de microfone, som e parar.',
+      },
+    ],
+  },
+  {
     id: '2026-12-09',
     title: 'Corte o áudio antes de mandar para o quadro de som',
     items: [

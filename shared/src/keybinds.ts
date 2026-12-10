@@ -127,6 +127,40 @@ export const STOP_SOUNDS_ACTION = 'snd99';
 /** O nome de cada ação das configurações para o app de desktop e para o estado dos atalhos. */
 export const keybindActionName = (action: KeybindAction): string => (action === 'stopSounds' ? STOP_SOUNDS_ACTION : action);
 
+/** De quem é um atalho: uma ação das configurações ou um som do quadro (pelo id). */
+export type KeybindTarget = { action: KeybindAction } | { sound: string };
+
+/**
+ * Dá (ou tira, com `null`) o atalho de uma ação ou de um som. Uma combinação é de um só: quem a tinha fica sem, e
+ * aparece em `taken`, sem perguntar nada. Não altera o que recebeu.
+ */
+export function assignKeybind<Actions extends Record<KeybindAction, string[] | null>>(
+  current: { keybinds: Actions; soundKeybinds: Record<string, string[]> },
+  target: KeybindTarget,
+  keys: string[] | null,
+): { keybinds: Actions; soundKeybinds: Record<string, string[]>; taken: KeybindTarget[] } {
+  const keybinds: Record<KeybindAction, string[] | null> = { ...current.keybinds };
+  const soundKeybinds = { ...current.soundKeybinds };
+  const taken: KeybindTarget[] = [];
+  if (keys) {
+    for (const action of Object.keys(keybinds) as KeybindAction[]) {
+      const other = keybinds[action];
+      if (('action' in target && target.action === action) || !other || !sameKeys(keys, other)) continue;
+      keybinds[action] = null;
+      taken.push({ action });
+    }
+    for (const [sound, other] of Object.entries(soundKeybinds)) {
+      if (('sound' in target && target.sound === sound) || !sameKeys(keys, other)) continue;
+      delete soundKeybinds[sound];
+      taken.push({ sound });
+    }
+  }
+  if ('action' in target) keybinds[target.action] = keys;
+  else if (keys) soundKeybinds[target.sound] = keys;
+  else delete soundKeybinds[target.sound];
+  return { keybinds: keybinds as Actions, soundKeybinds, taken };
+}
+
 /** Com algum desses, o atalho pode ser acionado mesmo digitando (não conflita com o texto). */
 export const hasCommandModifier = (keys: readonly string[]) => keys.some((k) => k === 'Ctrl' || k === 'Alt' || k === 'Meta');
 

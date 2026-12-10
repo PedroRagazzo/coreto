@@ -3,7 +3,7 @@ import { cleanSoundEmoji, cleanSoundName, MAX_SOUND_BYTES, MAX_SOUND_NAME, MAX_S
 import { encodeWav, isWhole, maxCutSeconds, wavSize, type Selection } from '@shared/trim';
 import { Check, Keyboard, Music2, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { formatKeybind, sameKeys } from '../lib/keybinds';
+import { assignKeybind, formatKeybind, takenNote, type KeybindTarget } from '../lib/keybinds';
 import { SOUND_GAIN_RANGE } from '../lib/settings';
 import { openSound, SOUNDBOARD_VOLUME_KEY } from '../lib/soundboard';
 import { useKeybindRecorder } from '../lib/useKeybindRecorder';
@@ -49,6 +49,8 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   const deafened = state.myVoice.deafened;
   const [volume, setVolume] = usePref(SOUNDBOARD_VOLUME_KEY, 0.8);
   const [error, setError] = useState<string | null>(null);
+  /** Aviso de que um atalho mudou de dono. */
+  const [note, setNote] = useState<string | null>(null);
   const { settings, update } = useSettings();
   const binds = settings.soundKeybinds;
   const gains = settings.soundVolumes;
@@ -64,22 +66,15 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
 
   /** Grava (ou tira, com `null`) o atalho de um som, ou o de parar os sons (`STOP_TARGET`). */
   function setBind(clipId: string, keys: string[] | null) {
-    const others = [
-      settings.keybinds.mute,
-      settings.keybinds.deafen,
-      clipId === STOP_TARGET ? null : stopBind,
-      ...Object.entries(binds)
-        .filter(([id]) => id !== clipId)
-        .map(([, other]) => other),
-    ];
-    if (keys && others.some((other) => other && sameKeys(keys, other))) return setError('Essa combinação já está em uso por outro atalho.');
+    const target: KeybindTarget = clipId === STOP_TARGET ? { action: 'stopSounds' } : { sound: clipId };
+    // Se a combinação já era de outro atalho, ela muda de dono sem perguntar; o aviso só diz de quem saiu.
+    const { taken } = assignKeybind(settings, target, keys);
+    const soundName = (id: string) => Object.values(state.sounds).flat().find((clip) => clip.id === id)?.name;
     setError(null);
-    if (clipId === STOP_TARGET) return update((s) => ({ ...s, keybinds: { ...s.keybinds, stopSounds: keys } }));
+    setNote(keys ? takenNote(keys, taken, soundName) : null);
     update((s) => {
-      const next = { ...s.soundKeybinds };
-      if (keys) next[clipId] = keys;
-      else delete next[clipId];
-      return { ...s, soundKeybinds: next };
+      const { keybinds, soundKeybinds } = assignKeybind(s, target, keys);
+      return { ...s, keybinds, soundKeybinds };
     });
   }
 
@@ -89,6 +84,7 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   /** Começa a gravar o atalho de um som (ou o de parar); no mesmo alvo, cancela. */
   function record(id: string) {
     setError(null);
+    setNote(null);
     if (recorder.recording && target === id) return recorder.setRecording(false);
     setTarget(id);
     recorder.setRecording(true);
@@ -209,6 +205,11 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
+      {note && (
+        <p role="status" className="mt-3 text-sm text-muted">
+          {note}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-dnd">
           {error}
