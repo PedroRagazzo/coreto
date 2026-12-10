@@ -40,16 +40,23 @@ RUN apt-get update \
   && echo "${sha}  /yt-dlp" | sha256sum -c - \
   && chmod 755 /yt-dlp
 
-FROM base AS deps
+FROM base AS manifests
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY client/package.json client/
 COPY shared/package.json shared/
+
+FROM manifests AS deps
 RUN npm ci
 
 FROM deps AS build
 COPY . .
 RUN npm run build -w client && npm run db:generate -w server
+
+# Só o que o servidor usa enquanto roda: sem as ferramentas de desenvolvimento e sem as bibliotecas do site, que já
+# saem compiladas em client/dist.
+FROM manifests AS prod-deps
+RUN npm ci --omit=dev --workspace server
 
 FROM base
 # ffmpeg converte o áudio do bot de música (yt-dlp -> PCM). O WebRTC do bot vem pronto no npm
@@ -63,7 +70,15 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/data/uploads \
     BACKUP_DIR=/data/backups \
     CLIENT_DIST=/app/client/dist
-COPY --from=build --chown=node:node /app /app
+# Cada versão publicada guarda no disco as camadas que mudaram. Por isso as bibliotecas (centenas de MB) ficam numa
+# camada própria, reaproveitada enquanto as dependências forem as mesmas, e abaixo dela vai só o que muda sempre.
+COPY --from=prod-deps --chown=node:node /app /app
+COPY --from=build --chown=node:node /app/server/src server/src
+COPY --from=build --chown=node:node /app/server/scripts server/scripts
+COPY --from=build --chown=node:node /app/server/prisma server/prisma
+COPY --from=build --chown=node:node /app/server/prisma.config.ts /app/server/tsconfig.json server/
+COPY --from=build --chown=node:node /app/shared/src shared/src
+COPY --from=build --chown=node:node /app/client/dist client/dist
 RUN mkdir -p /data/uploads /data/backups && chown -R node:node /data
 USER node
 EXPOSE 3000
