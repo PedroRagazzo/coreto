@@ -268,6 +268,7 @@ export class VoiceManager {
     if (next.outputDeviceId !== prev.outputDeviceId || next.outputVolume !== prev.outputVolume || next.levelVoices !== prev.levelVoices) {
       for (const peer of this.peers.values()) peer.voice?.setOutput(next);
     }
+    if (next.lightStreams !== prev.lightStreams) this.sfuSession?.setLight(next.lightStreams);
     if (next.userVolumes !== prev.userVolumes) {
       for (const [peerId, peer] of this.peers) peer.voice?.setUserVolume(next.userVolumes[peerId] ?? DEFAULT_USER_VOLUME);
     }
@@ -444,6 +445,7 @@ export class VoiceManager {
         }
         this.sfuSession = session;
         this.sfuRecovery.reset();
+        session.setLight(this.prefs.lightStreams);
         session.watch(this.watchedScreens);
         return session;
       } catch (err) {
@@ -600,6 +602,11 @@ export class VoiceManager {
   }
 
   // ── Estatísticas da transmissão ────────────────────────────────────────────
+
+  /** A tela de `userId` que você assiste tem uma versão leve? Só pelo servidor de mídia; na malha há uma imagem só. */
+  hasLightStream(userId: Id): boolean {
+    return !this.remote.sfuInterrupted && (this.sfuSession?.hasLightVersion(userId) ?? false);
+  }
 
   /**
    * Como a transmissão de `userId` está indo, lida das estatísticas do WebRTC: a sua (o que sai,

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { MAX_STREAM_VOLUME, useBoostedAudio } from '../lib/useBoostedAudio';
 import { useElementSize } from '../lib/useElementSize';
 import { BackToNav } from './layout/mobile-nav';
+import { describeNetworkPath } from '@shared/network-path';
 import type { StreamStats } from '../lib/voice';
 import { useRealtime } from '../state/realtime';
 import { displayNameOf } from '../state/selectors';
@@ -181,7 +182,7 @@ function StreamTile({
   style: CSSProperties;
 }) {
   const { state, actions } = useRealtime();
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const isMe = userId === state.me?.id;
   const found = findParticipant(state.voice, userId);
   const live = isMe ? state.myVoice.streaming : Boolean(found?.self.streaming);
@@ -200,6 +201,7 @@ function StreamTile({
   const [hasAudio, setHasAudio] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const stats = useStreamStats(userId, showStats && live, actions.screenStats);
+  const hasLight = useHasLightStream(userId, live && !isMe, actions.hasLightStream);
 
   useEffect(() => {
     setMuted(many && !isFocus);
@@ -390,7 +392,7 @@ function StreamTile({
         ) : (
           live &&
           stream && (
-            <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-3 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100">
+            <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-x-3 gap-y-2 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-3 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100">
               {isMe && (
                 <button
                   type="button"
@@ -420,6 +422,22 @@ function StreamTile({
                   </span>
                 </label>
               )}
+              {hasLight && (
+                <label className="flex items-center gap-2 text-sm text-white" title="Leve: imagem menor, para internet fraca. Vale para todas as transmissões que você assistir neste aparelho.">
+                  Qualidade
+                  <select
+                    value={settings.voice.lightStreams ? 'light' : 'auto'}
+                    onChange={(e) => {
+                      const lightStreams = e.target.value === 'light';
+                      update((s) => ({ ...s, voice: { ...s.voice, lightStreams } }));
+                    }}
+                    className="rounded-md bg-black/70 px-2 py-1 text-sm text-white outline-none focus:ring-2 focus:ring-accent"
+                  >
+                    <option value="auto">Automática</option>
+                    <option value="light">Leve</option>
+                  </select>
+                </label>
+              )}
               {variant === 'cell' && (
                 <button
                   type="button"
@@ -446,6 +464,21 @@ function StreamTile({
       </div>
     </section>
   );
+}
+
+/** A transmissão tem uma versão leve? Muda quando a imagem chega, ou quando passa do servidor de mídia para a malha. */
+function useHasLightStream(userId: Id, enabled: boolean, check: (userId: Id) => boolean): boolean {
+  const [has, setHas] = useState(false);
+  const checkRef = useRef(check);
+  checkRef.current = check;
+  useEffect(() => {
+    if (!enabled) return setHas(false);
+    const tick = () => setHas(checkRef.current(userId));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [userId, enabled]);
+  return has;
 }
 
 /** Lê as estatísticas da transmissão a cada segundo enquanto `enabled`. */
@@ -525,6 +558,7 @@ function StatsPanel({ stats }: { stats: StreamStats | null }) {
             {stats.encoder ? `${stats.encoder === 'hardware' ? 'placa de vídeo' : 'processador'} · ` : ''}perda {stats.lossPercent.toFixed(1)}%
             {stats.rttMs !== null ? ` · ${Math.round(stats.rttMs)} ms` : ''}
           </p>
+          {stats.path && <p>{describeNetworkPath(stats.path)}</p>}
           {stats.role === 'sending' && stats.captureFps !== null && (
             <p>
               captura {stats.captureSize ? `${stats.captureSize.width}×${stats.captureSize.height}` : ''}

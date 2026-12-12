@@ -115,6 +115,11 @@ de mídia (ou se ele cair), a tela segue pela malha como antes, sem ninguém pre
    TCP 7881). A porta UDP 7882 só se confere com uma transmissão de verdade: no palco, o painel de estatísticas
    mostra "servidor de mídia" quando a imagem está passando por ele e "direto (P2P)" quando não.
 
+A tela sai em mais de um tamanho (simulcast) e o servidor entrega a cada um o que a internet aguenta. Quem assiste
+também pode escolher **Qualidade: Leve** (metade do tamanho) na barra de baixo do vídeo; a escolha vale para todas as
+transmissões e fica guardada no aparelho. O painel de estatísticas diz se a imagem chega por **UDP** ou **TCP** (o TCP
+trava mais quando a internet falha) e se passa pela retransmissão.
+
 O servidor do Coreto só assina os tokens de acesso (JWT) com o segredo; quem pode transmitir (permissão STREAM)
 recebe um token que envia vídeo, e os outros, um que só recebe. A sala do LiveKit é a sala de voz. Quem está atrás
 de NAT restrito chega ao servidor de mídia pelo TURN do Coreto. Variáveis: `LIVEKIT_URL`, `LIVEKIT_API_KEY`

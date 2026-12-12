@@ -2,6 +2,7 @@
 
 import { encoderKindOf } from '@shared/h264';
 import type { Id } from '@shared/models';
+import { networkPath, worstPath, type NetworkPath } from '@shared/network-path';
 import { viewerBitrate } from '@shared/stream-quality';
 import type { Peer } from './peer';
 import { availableOutgoing, codecName, currentRoundTrip } from './rtc-report';
@@ -49,6 +50,8 @@ export interface StreamStats {
   layers: { heights: number[]; paused: number } | null;
   /** Só ao transmitir: o upload que a resolução adaptável usa nas contas (Mbps) e o que foi escolhido; `null` se não está reduzido. */
   autoUpload: { mbps: number; chosenMbps: number } | null;
+  /** UDP ou TCP, direto ou pela retransmissão; `null` se o navegador não diz. */
+  path: NetworkPath | null;
   /** Só ao assistir: quantas vezes a imagem congelou nos últimos 30 segundos. */
   freezes: number;
 }
@@ -135,6 +138,7 @@ export class StreamStatsReader {
       scaleDown: null,
       layers: null,
       autoUpload: null,
+      path: networkPath(all),
       freezes: this.recentIncrease(`freeze:${userId}`, Number(inbound['freezeCount'] ?? 0)),
     };
   }
@@ -161,6 +165,7 @@ export class StreamStatsReader {
     let scaleDown: number | null = null;
     let layers: { heights: number[]; paused: number } | null = null;
     const limits = ['none', 'other', 'bandwidth', 'cpu'] as const;
+    let path: NetworkPath | null = null;
 
     for (const { key, sender } of senders) {
       const report = await sender.getStats();
@@ -216,6 +221,7 @@ export class StreamStatsReader {
       }
       codec ??= codecName(report, topOutbound['codecId']);
       encoder ??= encoderKindOf(topOutbound);
+      path = worstPath(path, networkPath(report));
       const estimate = availableOutgoing(report);
       if (estimate !== null) available = Math.min(available ?? estimate, estimate);
     }
@@ -250,6 +256,7 @@ export class StreamStatsReader {
       scaleDown,
       layers,
       autoUpload: screen.adapt.reduced ? { mbps: screen.adapt.mbps, chosenMbps: screen.options.uploadMbps } : null,
+      path,
       freezes: 0,
     };
   }

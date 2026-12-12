@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-12',
+    title: 'Para quando a transmissão trava',
+    items: [
+      {
+        title: 'Qualidade "Leve" para quem assiste',
+        text: 'A imagem está travando? Passe o mouse no vídeo e troque "Qualidade" para "Leve": ela chega menor e mais fácil de acompanhar. Vale para todas as transmissões que você assistir neste aparelho; "Automática" volta ao normal.',
+      },
+      {
+        title: 'O painel mostra o caminho da imagem',
+        text: 'Em Estatísticas da transmissão aparece se a imagem passa por UDP ou TCP. Com TCP ela trava mais quando a internet falha: vale mandar o print para quem cuida do servidor.',
+      },
+    ],
+  },
+  {
     id: '2026-12-09-2',
     title: 'Trocar atalho ficou mais fácil',
     items: [

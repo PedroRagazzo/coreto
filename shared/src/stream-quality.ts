@@ -142,6 +142,15 @@ export function screenSfuPlan(options: QualityOptions, priority: 'sharp' | 'smoo
   return settle(viewerBitrate(options, overhead, 'sfu'));
 }
 
+/**
+ * A camada que a opção "Leve" de quem assiste pede ao servidor de mídia: a de metade do tamanho. O servidor numera a partir
+ * da menor (0, 1, 2), então com três camadas é a do meio e com duas é a de baixo. `null` se a tela sai num tamanho só.
+ */
+export function lightLayer(layerCount: number): 0 | 1 | null {
+  if (layerCount >= 3) return 1;
+  return layerCount === 2 ? 0 : null;
+}
+
 // ── Diagnóstico em palavras ──────────────────────────────────────────────────
 
 /** Os números de uma transmissão que o diagnóstico lê (as estatísticas do painel, mais o teto e a estimativa da rede). */

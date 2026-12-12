@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   diagnoseStream,
+  lightLayer,
   maxBitrate,
   MIN_VIEWER_BITRATE,
   resolutionScale,
@@ -273,5 +274,18 @@ describe('plano da tela no servidor de mídia', () => {
 
   it('sem saber o tamanho da imagem, não há camadas extras', () => {
     expect(screenSfuPlan(options(), 'sharp', 0, 0).layers).toEqual([]);
+  });
+});
+
+describe('lightLayer (a versão "Leve" de quem assiste)', () => {
+  // O servidor de mídia numera as camadas a partir da menor: 0, 1, 2.
+  it('é a camada de metade do tamanho, com três ou com duas camadas', () => {
+    expect(lightLayer(3)).toBe(1);
+    expect(lightLayer(2)).toBe(0);
+  });
+
+  it('com um tamanho só, não há versão leve', () => {
+    expect(lightLayer(1)).toBeNull();
+    expect(lightLayer(0)).toBeNull();
   });
 });

@@ -125,6 +125,10 @@ export function createVoiceActions(ctx: ActionContext) {
       dispatch({ type: 'voice:self', patch: IDLE_VOICE });
     },
 
+    hasLightStream(userId) {
+      return voiceRef.current?.hasLightStream(userId) ?? false;
+    },
+
     screenStats(userId) {
       return voiceRef.current?.screenStats(userId) ?? Promise.resolve(null);
     },

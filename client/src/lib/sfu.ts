@@ -8,8 +8,8 @@
 import type { Id } from '@shared/models';
 import { preferHardwareH264 } from '@shared/h264';
 import type { SfuAccess } from '@shared/protocol';
-import type { ScreenSfuPlan } from '@shared/stream-quality';
-import { AudioPresets, Room, RoomEvent, Track, VideoPreset, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
+import { lightLayer, type ScreenSfuPlan } from '@shared/stream-quality';
+import { AudioPresets, Room, RoomEvent, Track, VideoPreset, VideoQuality, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
 
 export interface SfuEvents {
   /** Servidores ICE do Coreto (STUN/TURN): quem está atrás de um NAT restrito chega ao servidor de mídia pelo TURN. */
@@ -61,6 +61,14 @@ const layoutStillServes = (published: Layout, next: Layout) => next.layers <= pu
 
 const isScreenSource = (source: Track.Source) => source === Track.Source.ScreenShare || source === Track.Source.ScreenShareAudio;
 
+/** A camada "Leve" desta transmissão, ou `null` se ela sai num tamanho só (ou não é o vídeo de uma tela). */
+function lightQualityOf(publication: RemoteTrackPublication | undefined): VideoQuality | null {
+  if (!publication || publication.source !== Track.Source.ScreenShare) return null;
+  const info = publication.trackInfo;
+  const layer = lightLayer(Math.max(info?.layers.length ?? 0, info?.codecs[0]?.layers.length ?? 0));
+  return layer === null ? null : layer === 1 ? VideoQuality.MEDIUM : VideoQuality.LOW;
+}
+
 // ── H.264 pela placa de vídeo ────────────────────────────────────────────────
 // O LiveKit não deixa escolher o perfil do H.264, e o que ele negocia sozinho (42e01f, "Constrained Baseline") o Chromium
 // codifica no processador (OpenH264), mesmo com uma placa de vídeo boa: 640x360 limitado, nas medições. Os perfis Baseline,
@@ -99,6 +107,8 @@ function preferHardwareFor(video: MediaStreamTrack, codec: ScreenPublishOptions[
 
 export class SfuSession {
   private watching: ReadonlySet<Id> = new Set();
+  /** Quem assiste pediu a versão leve das telas. */
+  private light = false;
   private closed = false;
   /** Só depois de conectar os avisos de queda e reconexão valem; falhar ao conectar é erro de `connect`. */
   private connected = false;
@@ -115,9 +125,12 @@ export class SfuSession {
     room
       .on(RoomEvent.TrackPublished, resync)
       .on(RoomEvent.ParticipantConnected, resync)
-      .on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+      .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         if (!isScreenSource(track.source)) return;
         this.addTrack(participant.identity, track.mediaStreamTrack);
+        // Refaz o pedido a cada vez que a imagem começa a chegar, qualquer que seja a escolha: fechando e reabrindo
+        // em seguida o servidor ainda lembra do pedido antigo, e depois de uns segundos já o esqueceu.
+        this.applyQuality(publication);
       })
       .on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
         if (!isScreenSource(track.source)) return;
@@ -243,6 +256,32 @@ export class SfuSession {
   watch(userIds: Iterable<Id>): void {
     this.watching = new Set(userIds);
     this.syncSubscriptions();
+  }
+
+  /** Escolhe a versão das telas que chegam: a leve (metade do tamanho) ou a que a internet aguentar, até a grande. */
+  setLight(light: boolean): void {
+    if (this.light === light) return;
+    this.light = light;
+    this.room.remoteParticipants.forEach((participant) => {
+      const publication = participant.getTrackPublication(Track.Source.ScreenShare);
+      if (publication?.isSubscribed) this.applyQuality(publication);
+    });
+  }
+
+  /** A tela de `userId` que chega por aqui tem uma versão leve para escolher? */
+  hasLightVersion(userId: Id): boolean {
+    const publication = this.room.remoteParticipants.get(userId)?.getTrackPublication(Track.Source.ScreenShare);
+    return Boolean(publication?.isSubscribed) && lightQualityOf(publication) !== null;
+  }
+
+  private applyQuality(publication: RemoteTrackPublication): void {
+    const light = lightQualityOf(publication);
+    if (light === null) return;
+    const wanted = this.light ? light : VideoQuality.HIGH;
+    const asked = publication.videoQuality;
+    publication.setVideoQuality(wanted);
+    // O LiveKit não reenvia um pedido igual ao último, mas o servidor pode já tê-lo esquecido.
+    if (asked === wanted) publication.emitTrackUpdate();
   }
 
   /** O receptor do vídeo da tela de `userId`, para ler estatísticas. */

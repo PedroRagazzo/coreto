@@ -36,6 +36,8 @@ export interface VoicePrefs {
   autoGainControl: boolean;
   /** Iguala o volume das vozes que você ouve (a de quem fala baixo sobe, a de quem fala alto desce), só no seu lado. */
   levelVoices: boolean;
+  /** Assistir às transmissões na versão leve (metade do tamanho), quando há, para quem tem internet fraca. */
+  lightStreams: boolean;
   /** Ligado: o microfone fica sempre aberto. Desligado: só passa o que está acima de `inputSensitivity`. */
   autoSensitivity: boolean;
   /** Nível mínimo (dB) para o microfone abrir, como o controle de sensibilidade do Discord. */
@@ -107,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
     aiNoiseSuppression: true,
     autoGainControl: true,
     levelVoices: true,
+    lightStreams: false,
     autoSensitivity: true,
     inputSensitivity: -50,
     userVolumes: {},
@@ -204,6 +207,7 @@ export function loadSettings(): Settings {
       aiNoiseSuppression: bool(v.aiNoiseSuppression, d.voice.aiNoiseSuppression),
       autoGainControl: bool(v.autoGainControl, d.voice.autoGainControl),
       levelVoices: bool(v.levelVoices, d.voice.levelVoices),
+      lightStreams: bool(v.lightStreams, d.voice.lightStreams),
       autoSensitivity: bool(v.autoSensitivity, d.voice.autoSensitivity),
       inputSensitivity: Math.round(
         clamp(v.inputSensitivity, SENSITIVITY_RANGE.min, SENSITIVITY_RANGE.max, d.voice.inputSensitivity),

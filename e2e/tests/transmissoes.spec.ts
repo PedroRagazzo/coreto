@@ -279,6 +279,10 @@ test.describe('quem codifica a transmissão', () => {
 
     await ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
     await expect(ana.page.getByRole('status', { name: 'Estatísticas da transmissão' })).toContainText('H264', { timeout: 15_000 });
+
+    // O painel diz por onde a imagem chega; pela malha não há versão leve para escolher.
+    await expect(ana.page.getByRole('status', { name: 'Estatísticas da transmissão' })).toContainText('caminho: UDP', { timeout: 15_000 });
+    await expect(ana.page.getByRole('combobox', { name: 'Qualidade' })).toHaveCount(0);
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 });
@@ -356,6 +360,93 @@ test.describe('trocar a janela pelo servidor de mídia', () => {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30_000 }).toBe(960);
     await expect(ana.page.getByText('A transmissão terminou.')).toHaveCount(0);
     await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+});
+
+test.describe('qualidade de quem assiste', () => {
+  // Precisa de um livekit-server local, como os outros do servidor de mídia.
+  test.skip(!process.env.E2E_LIVEKIT_URL, 'sem E2E_LIVEKIT_URL');
+
+  test('"Leve" traz a imagem menor, continua valendo ao voltar a assistir, e "Automática" devolve a grande', async ({ browser }) => {
+    test.setTimeout(100_000);
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: { width: 1280, height: 720 } });
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await startScreen(bruno.page);
+    const watch = () => ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    await watch();
+    const region = ana.page.getByRole('region', { name: `Tela de ${bruno.name}` });
+    const video = region.locator('video');
+    const width = () => video.evaluate((v: HTMLVideoElement) => v.videoWidth);
+    await expect.poll(width, { timeout: 30_000 }).toBe(1280);
+
+    await region.getByRole('button', { name: 'Estatísticas da transmissão' }).click();
+    await expect(ana.page.getByRole('status', { name: 'Estatísticas da transmissão' })).toContainText('caminho: UDP', { timeout: 15_000 });
+
+    const quality = region.getByRole('combobox', { name: 'Qualidade' });
+    await expect(quality).toHaveValue('auto');
+    await quality.selectOption({ label: 'Leve' });
+    await expect.poll(width, { timeout: 30_000 }).toBe(640);
+
+    // A escolha fica: parar de assistir e voltar continua na versão leve.
+    await region.getByRole('button', { name: 'Parar de assistir' }).first().click();
+    await expect(region).toHaveCount(0);
+    // Passados alguns segundos o servidor de mídia esquece o que foi pedido, e o app tem de pedir de novo.
+    await ana.page.waitForTimeout(8_000);
+    await watch();
+    await expect(quality).toHaveValue('light');
+    await expect.poll(width, { timeout: 30_000 }).toBe(640);
+    // Um tempo a mais, para a imagem grande não voltar sozinha.
+    await ana.page.waitForTimeout(5_000);
+    expect(await width()).toBe(640);
+
+    await quality.selectOption({ label: 'Automática' });
+    await expect.poll(width, { timeout: 30_000 }).toBe(1280);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
+  // Fechando e reabrindo em seguida o servidor de mídia ainda lembra do pedido antigo, e o app tem de desfazê-lo.
+  test('voltar a "Automática" vale também para a transmissão que estava fechada na hora', async ({ browser }) => {
+    test.setTimeout(100_000);
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: { width: 1280, height: 720 } });
+    const carla = await openPerson(browser, 'Carla', { screen: { width: 1280, height: 720 } });
+    for (const person of [ana, bruno, carla]) await joinCall(person.page);
+    await startScreen(bruno.page);
+    await startScreen(carla.page);
+
+    const watch = async (name: string) => {
+      await ana.page.getByRole('button', { name: `Assistir à tela de ${name}` }).click();
+      const region = ana.page.getByRole('region', { name: `Tela de ${name}` });
+      const video = region.locator('video');
+      return {
+        region,
+        quality: region.getByRole('combobox', { name: 'Qualidade' }),
+        width: () => video.evaluate((v: HTMLVideoElement) => v.videoWidth),
+        stop: async () => {
+          await region.getByRole('button', { name: 'Parar de assistir' }).first().click();
+          await expect(region).toHaveCount(0);
+        },
+      };
+    };
+
+    // Escolhe "Leve" vendo a do Bruno e fecha.
+    const first = await watch(bruno.name);
+    await expect.poll(first.width, { timeout: 30_000 }).toBe(1280);
+    await first.quality.selectOption({ label: 'Leve' });
+    await expect.poll(first.width, { timeout: 30_000 }).toBe(640);
+
+    // Abre a da Carla junto, fecha a do Bruno e, vendo a da Carla, volta para "Automática".
+    const second = await watch(carla.name);
+    await expect.poll(second.width, { timeout: 30_000 }).toBe(640);
+    await first.stop();
+    await second.quality.selectOption({ label: 'Automática' });
+
+    const again = await watch(bruno.name);
+    await expect(again.quality).toHaveValue('auto');
+    await expect.poll(again.width, { timeout: 30_000 }).toBe(1280);
+    await Promise.all([ana, bruno, carla].map((p) => p.context.close()));
   });
 });
 

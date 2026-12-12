@@ -205,6 +205,8 @@ export interface RealtimeActions {
   musicPlay(input: string, next?: boolean): Promise<{ message: string } | { error: string }>;
   /** Controla o bot de música (pular, pausar, volume...). Devolve o motivo da recusa, ou `null`. */
   musicControl(request: MusicControl): Promise<string | null>;
+  /** A transmissão que você assiste tem uma versão leve para escolher (só pelo servidor de mídia). */
+  hasLightStream(userId: Id): boolean;
   /** Como a transmissão (sua ou a que você assiste) está indo agora; `null` se não há dados. */
   screenStats(userId: Id): Promise<StreamStats | null>;
   /** Miniatura da tela de quem está ao vivo (JPEG em data URL); `null` se ainda não há. */
