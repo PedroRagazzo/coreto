@@ -171,7 +171,8 @@ export async function startServer(
     res.writeHead(404).end();
   });
 
-  const io: IO = new Server(httpServer, { cors: { origin: clientOrigins } });
+  // Os prazos padrão do Socket.IO (25 s + 20 s) demoram mais a notar uma queda do que o navegador segura a chamada.
+  const io: IO = new Server(httpServer, { cors: { origin: clientOrigins }, pingInterval: 10_000, pingTimeout: 8_000 });
   installMaskFilter(io, store.masks);
   store.masks.onExpire = (userId) => applyMaskChange(io, store, userId);
   const isMasked = (userId: Id) => store.masks.get(userId) !== null;
