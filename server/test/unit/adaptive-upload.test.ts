@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { clampTopScale, UploadGovernor, type UploadSample } from '../../../shared/src/adaptive-upload.js';
 import { screenSfuPlan } from '../../../shared/src/stream-quality.js';
 
-const good: UploadSample = { sending: true, limitedByBandwidth: false, lossPercent: 0, availableKbps: 12_000 };
-const starved = (availableKbps: number | null = 3_000): UploadSample => ({ sending: true, limitedByBandwidth: true, lossPercent: 0, availableKbps });
+const good: UploadSample = { sending: true, limitedByBandwidth: false, limitedByCpu: false, lossPercent: 0, availableKbps: 12_000 };
+const starved = (availableKbps: number | null = 3_000): UploadSample => ({ sending: true, limitedByBandwidth: true, limitedByCpu: false, lossPercent: 0, availableKbps });
 
 /** Anda `n` leituras (cada uma é ~3 s) com a mesma amostra. */
 function feed(governor: UploadGovernor, sample: UploadSample, n: number): void {
@@ -39,6 +39,17 @@ describe('UploadGovernor', () => {
     expect(governor.reduced).toBe(true);
   });
 
+  it('com o computador no limite não volta a subir: imagem maior pediria ainda mais dele', () => {
+    const governor = new UploadGovernor(20);
+    warmUp(governor);
+    feed(governor, starved(3_000), 2);
+    feed(governor, { ...good, limitedByCpu: true }, 100);
+    expect(governor.mbps).toBeCloseTo(3.6, 5);
+    // O computador folgou: sobe como antes.
+    feed(governor, good, 7);
+    expect(governor.mbps).toBeCloseTo(4.5, 5);
+  });
+
   it('uma leitura boa no meio zera a contagem das ruins', () => {
     const governor = new UploadGovernor(20);
     warmUp(governor);
@@ -63,7 +74,7 @@ describe('UploadGovernor', () => {
   it('perda de pacotes alta também reduz, mesmo sem o navegador dizer que é a internet', () => {
     const governor = new UploadGovernor(20);
     warmUp(governor);
-    const lossy: UploadSample = { sending: true, limitedByBandwidth: false, lossPercent: 8, availableKbps: null };
+    const lossy: UploadSample = { sending: true, limitedByBandwidth: false, limitedByCpu: false, lossPercent: 8, availableKbps: null };
     feed(governor, lossy, 2);
     expect(governor.mbps).toBeCloseTo(16, 5);
   });

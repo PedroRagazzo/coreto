@@ -14,5 +14,7 @@ export const SERVER_URL: string =
 export function createSocket(token: string): AppSocket {
   // WebSocket primeiro: conecta em uma ida só e não depende de várias requisições HTTP seguidas (as que falhavam com
   // "xhr poll error" em redes com proxy, VPN ou antivírus no meio). Se o WebSocket for bloqueado, cai para o polling.
-  return io(SERVER_URL, { autoConnect: false, auth: { token }, transports: ['websocket', 'polling'], tryAllTransports: true });
+  // `timeout`: uma tentativa pendurada desiste em 6 s (o padrão são 20), para caber outra, ou o polling, enquanto a chamada
+  // ainda é segurada (`HOLD_CALL_MS`).
+  return io(SERVER_URL, { autoConnect: false, auth: { token }, transports: ['websocket', 'polling'], tryAllTransports: true, timeout: 6_000 });
 }

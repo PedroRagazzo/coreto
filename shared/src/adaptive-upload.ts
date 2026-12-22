@@ -11,6 +11,8 @@ export interface UploadSample {
   sending: boolean;
   /** O navegador diz que a internet (e não o computador) limita a qualidade. */
   limitedByBandwidth: boolean;
+  /** O navegador diz que é o computador que limita a qualidade. */
+  limitedByCpu: boolean;
   /** Perda de pacotes no envio, em %. */
   lossPercent: number;
   /** Quanto a rede estima comportar até o destino, em kbps (`null` se o navegador não diz). */
@@ -80,7 +82,9 @@ export class UploadGovernor {
     // demora a soltar o aviso depois que a imagem já encolheu, e reduzir por ele de novo levaria tudo ao piso.
     const exceedsEstimate = sample.availableKbps === null || this.current > (sample.availableKbps / 1000) * ESTIMATE_TO_UPLOAD * FIT_TOLERANCE;
     const bad = (sample.limitedByBandwidth && exceedsEstimate) || sample.lossPercent > BAD_LOSS_PERCENT;
-    const good = !sample.limitedByBandwidth && sample.lossPercent < GOOD_LOSS_PERCENT;
+    // Com o computador no limite a leitura não é boa: subir aumentaria a imagem e o trabalho do codificador. Também não é ruim:
+    // o upload não é o problema, e o próprio navegador já reduz quadros ou tamanho (`degradationPreference`).
+    const good = !sample.limitedByBandwidth && !sample.limitedByCpu && sample.lossPercent < GOOD_LOSS_PERCENT;
     this.bad = bad ? this.bad + 1 : 0;
     this.good = good ? this.good + 1 : 0;
 
