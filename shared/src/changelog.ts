@@ -22,6 +22,24 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-22',
+    title: 'Transmissão e chamada mais estáveis',
+    items: [
+      {
+        title: 'A imagem se recupera melhor',
+        text: 'Depois de uma falha da internet, a transmissão volta ao tamanho cheio em vez de continuar encolhendo. Com o computador no limite, ela deixa de crescer.',
+      },
+      {
+        title: 'Transmissão começa em 30 fps',
+        text: 'Pesa menos no computador e na internet. Para jogos, escolha 60 fps antes de compartilhar.',
+      },
+      {
+        title: 'Quedas rápidas de internet',
+        text: 'O Coreto percebe a queda e tenta voltar mais depressa, antes de a chamada ser encerrada.',
+      },
+    ],
+  },
+  {
     id: '2026-12-12',
     title: 'Para quando a transmissão trava',
     items: [
