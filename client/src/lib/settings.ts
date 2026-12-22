@@ -68,6 +68,8 @@ export interface SoundPrefs {
  */
 export interface Keybinds {
   mute: string[] | null;
+  /** Fecha o microfone só enquanto está apertado. */
+  holdMute: string[] | null;
   deafen: string[] | null;
   /** Corta os sons do quadro de som que você está tocando. */
   stopSounds: string[] | null;
@@ -117,7 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: { messageFontSize: 15, compact: false, linkPreviews: true },
   sounds: { enabled: true, volume: 0.5 },
   notifications: { enabled: true, preview: true },
-  keybinds: { mute: null, deafen: null, stopSounds: null },
+  keybinds: { mute: null, holdMute: null, deafen: null, stopSounds: null },
   soundKeybinds: {},
   soundVolumes: {},
 };
@@ -223,7 +225,12 @@ export function loadSettings(): Settings {
     },
     sounds: { enabled: bool(so.enabled, d.sounds.enabled), volume: clamp(so.volume, 0, 1, d.sounds.volume) },
     notifications: { enabled: bool(n.enabled, d.notifications.enabled), preview: bool(n.preview, d.notifications.preview) },
-    keybinds: { mute: sanitizeKeybind(k.mute), deafen: sanitizeKeybind(k.deafen), stopSounds: sanitizeKeybind(k.stopSounds) },
+    keybinds: {
+      mute: sanitizeKeybind(k.mute),
+      holdMute: sanitizeKeybind(k.holdMute),
+      deafen: sanitizeKeybind(k.deafen),
+      stopSounds: sanitizeKeybind(k.stopSounds),
+    },
     soundKeybinds: soundKeybinds(raw.soundKeybinds),
     soundVolumes: soundVolumes(raw.soundVolumes),
   };

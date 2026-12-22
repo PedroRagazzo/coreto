@@ -2,10 +2,13 @@
 // ("V", "Shift + V", "Ctrl + Alt + M"...). As teclas são guardadas pelo `code` do
 // teclado (a posição física), então valem em qualquer layout.
 //
+// Os botões do meio e laterais do mouse entram como teclas ("Mouse3", "Mouse4", "Mouse5"), sozinhos ou com outras.
+//
 // Shift, Ctrl, Alt e Win valem pelos dois lados do teclado: guardamos só "Shift",
 // "Ctrl", "Alt" e "Meta".
 
-export type KeybindAction = 'mute' | 'deafen' | 'stopSounds';
+/** `holdMute` é o único que vale enquanto está apertado: os outros disparam ao apertar. */
+export type KeybindAction = 'mute' | 'holdMute' | 'deafen' | 'stopSounds';
 
 const MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Meta'] as const;
 
@@ -18,6 +21,17 @@ export function keyOf(event: { code: string }): string {
   if (code.startsWith('Meta') || code === 'OS') return 'Meta';
   return code;
 }
+
+/**
+ * Nome de um botão do mouse (`MouseEvent.button`), ou `null` se ele não serve para atalho: o esquerdo e o direito são
+ * de clicar (e de atirar e mirar, num jogo).
+ */
+export function mouseCode(button: number): string | null {
+  return button === 1 ? 'Mouse3' : button === 3 ? 'Mouse4' : button === 4 ? 'Mouse5' : null;
+}
+
+/** A combinação tem um botão do mouse? (Então não é texto, mesmo com o cursor num campo.) */
+export const usesMouse = (keys: readonly string[]) => keys.some((key) => /^Mouse\d$/.test(key));
 
 const isModifier = (key: string) => (MODIFIERS as readonly string[]).includes(key);
 
@@ -67,6 +81,9 @@ const SPECIAL_NAMES: Record<string, string> = {
   NumpadDivide: 'Num /',
   NumpadDecimal: 'Num .',
   NumpadEnter: 'Num Enter',
+  Mouse3: 'Botão do meio',
+  Mouse4: 'Mouse 4',
+  Mouse5: 'Mouse 5',
 };
 
 function keyLabel(key: string): string {
@@ -111,6 +128,33 @@ export class KeyTracker {
   }
 }
 
+/**
+ * "Mutar enquanto segura": decide quando fechar e quando abrir o microfone. Só abre ao soltar se foi o próprio aperto
+ * que o fechou, na mesma chamada: quem já estava mutado, ensurdeceu ou mexeu no microfone no meio fica como está.
+ */
+export class MuteHold {
+  private channelId: string | null = null;
+
+  /** Apertou: `true` se é para fechar o microfone agora. */
+  press(voice: { channelId: string | null; canSpeak: boolean; muted: boolean }): boolean {
+    if (!voice.channelId || !voice.canSpeak || voice.muted) return false;
+    this.channelId = voice.channelId;
+    return true;
+  }
+
+  /** Soltou: `true` se é para abrir o microfone de volta. */
+  release(voice: { channelId: string | null; deafened: boolean }): boolean {
+    const mine = this.channelId !== null && this.channelId === voice.channelId && !voice.deafened;
+    this.channelId = null;
+    return mine;
+  }
+
+  /** O microfone foi mexido de outro jeito: soltar não muda mais nada. */
+  cancel(): void {
+    this.channelId = null;
+  }
+}
+
 /** Quantos sons do quadro de som podem ter atalho ao mesmo tempo (cabe em "snd0".."snd47" no leitor nativo). */
 export const MAX_SOUND_BINDS = 48;
 
@@ -124,7 +168,10 @@ export const soundActionName = (index: number) => `snd${index}`;
  */
 export const STOP_SOUNDS_ACTION = 'snd99';
 
-/** O nome de cada ação das configurações para o app de desktop e para o estado dos atalhos. */
+/**
+ * O nome de cada ação das configurações para o app de desktop e para o estado dos atalhos. O "holdMute" só pode ir para um app
+ * que avisa quando o atalho é solto (0.8.0 em diante).
+ */
 export const keybindActionName = (action: KeybindAction): string => (action === 'stopSounds' ? STOP_SOUNDS_ACTION : action);
 
 /** De quem é um atalho: uma ação das configurações ou um som do quadro (pelo id). */
@@ -191,6 +238,9 @@ const SCAN_CODES: Record<string, string> = {
   ArrowRight: 'E04D', End: 'E04F', ArrowDown: 'E050', PageDown: 'E051', Insert: 'E052', Delete: 'E053',
 };
 
+/** Os botões do mouse no leitor nativo: `F0xx`, uma faixa que nenhuma tecla usa (só o app da 0.8.0 em diante entende). */
+const MOUSE_CODES: Record<string, string> = { Mouse3: 'F003', Mouse4: 'F004', Mouse5: 'F005' };
+
 /** Os dois lados do teclado valem para cada modificador. */
 const MODIFIER_SCAN_CODES: Record<string, string> = {
   Ctrl: '1D|E01D',
@@ -208,7 +258,7 @@ export function toScanSpec(keys: readonly string[] | null): string | null {
   if (!keys || keys.length === 0 || keys.length > 8) return null;
   const parts: string[] = [];
   for (const key of orderKeys(keys)) {
-    const spec = MODIFIER_SCAN_CODES[key] ?? SCAN_CODES[key];
+    const spec = MODIFIER_SCAN_CODES[key] ?? SCAN_CODES[key] ?? MOUSE_CODES[key];
     if (!spec) return null;
     parts.push(spec);
   }

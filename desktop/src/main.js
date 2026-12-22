@@ -153,9 +153,9 @@ const fromCoreto = (/** @type {Electron.IpcMainEvent | Electron.IpcMainInvokeEve
 
 // ── Atalhos que valem com o app em segundo plano, ou com um jogo em primeiro plano ────────────
 
-// Mutar, ensurdecer e os sons do quadro de som ("snd0", "snd1"...: o site numera os sons que têm atalho).
-const SHORTCUT_ACTION = /^(mute|deafen|snd\d{1,2})$/;
-const MAX_SHORTCUTS = 50;
+// Mutar (de vez, ou só enquanto segura: "holdMute"), ensurdecer e os sons do quadro de som ("snd0", "snd1"...: o site numera os sons que têm atalho).
+const SHORTCUT_ACTION = /^(mute|holdMute|deafen|snd\d{1,2})$/;
+const MAX_SHORTCUTS = 60;
 
 // O Electron (`globalShortcut`, que usa RegisterHotKey) não alcança um jogo em tela cheia: o Windows não entrega
 // esses atalhos a quem está atrás dele, e uma tecla sozinha, como "V", nem pode ser registrada. Quem vigia o teclado
@@ -184,6 +184,13 @@ let keyWatcherRestarts = 0;
 const fireShortcut = (action) => {
   if (SHORTCUT_ACTION.test(action) && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('desktop:shortcut', action);
+  }
+};
+
+/** Conta ao site que o atalho foi solto (só importa para o de mutar enquanto segura). @param {string} action */
+const releaseShortcut = (action) => {
+  if (action === 'holdMute' && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop:shortcut-release', action);
   }
 };
 
@@ -219,6 +226,7 @@ function startKeyWatcher() {
       pending = pending.slice(end + 1);
       if (line === 'ready') keyWatcherRestarts = 0;
       else if (line.startsWith('fire ')) fireShortcut(line.slice(5));
+      else if (line.startsWith('release ')) releaseShortcut(line.slice(8));
     }
     if (pending.length > 1024) pending = '';
   });
@@ -226,6 +234,7 @@ function startKeyWatcher() {
   const lost = () => {
     if (keyWatcher !== child) return;
     keyWatcher = null;
+    releaseShortcut('holdMute'); // ninguém mais avisaria: não deixa a pessoa mutada
     if (quitting || Object.keys(watchedBinds).length === 0) return;
     if (keyWatcherRestarts < KEY_WATCHER_MAX_RESTARTS) {
       keyWatcherRestarts++;
@@ -278,7 +287,9 @@ function setKeyBinds(binds) {
   for (const action of requested.slice(0, MAX_SHORTCUTS)) {
     const item = /** @type {Record<string, any>} */ (binds)[action];
     const spec = typeof item?.spec === 'string' && SCAN_SPEC.test(item.spec) ? item.spec : null;
-    const accelerator = typeof item?.accelerator === 'string' && item.accelerator.length <= 40 ? item.accelerator : null;
+    // O atalho do Windows não avisa quando é solto: não serve para o de segurar.
+    const accelerator =
+      action !== 'holdMute' && typeof item?.accelerator === 'string' && item.accelerator.length <= 40 ? item.accelerator : null;
     if (accelerator) fallbackAccelerators[action] = accelerator;
     if (spec && keyWatcherAvailable()) {
       watchedBinds[action] = spec;

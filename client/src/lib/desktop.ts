@@ -77,6 +77,11 @@ export interface DesktopBridge {
   setKeyBinds?(binds: Record<string, { spec: string | null; accelerator: string | null }>): Promise<Record<string, KeyBindMode> | null>;
   /** Um atalho global foi apertado: "mute", "deafen" ou "snd0", "snd1"... (os sons do quadro de som e o de pará-los, a partir da 0.7.3). */
   onShortcut?(listener: (action: string) => void): () => void;
+  /**
+   * Um atalho global foi solto. O app que tem isto (0.8.0 em diante) também lê os botões do mouse; nos anteriores, um
+   * atalho com o mouse ou o de mutar enquanto segura só valem com o Coreto em foco.
+   */
+  onShortcutRelease?(listener: (action: string) => void): () => void;
   /** Traz o Coreto para a frente (da bandeja ou minimizado), ao clicar numa notificação. Ausente antes da 0.6.0. */
   focusWindow?(): void;
   /** Uma leitura crua do consumo do Coreto e do computador, para o medidor do Diagnóstico. Ausente antes da 0.7.7. */

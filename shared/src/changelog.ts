@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-22-3',
+    title: 'Atalhos no mouse',
+    items: [
+      {
+        title: 'Mutar enquanto segura',
+        text: 'Aperte e segure para fechar o seu microfone; solte e ele volta como estava. Escolha o botão ou a tecla em Configurações, Atalhos, "Mutar enquanto segura".',
+      },
+      {
+        title: 'Botões do mouse como atalho',
+        text: 'O botão do meio e os dois laterais agora servem para qualquer atalho, inclusive os do quadro de som. Para valerem dentro de um jogo, é preciso o app de desktop na versão 0.8.0 ou mais nova.',
+      },
+    ],
+  },
+  {
     id: '2026-12-22-2',
     title: 'Chamada mais leve',
     items: [

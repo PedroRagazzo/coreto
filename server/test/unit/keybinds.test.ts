@@ -8,12 +8,15 @@ import {
   keyOf,
   KeyTracker,
   MAX_SOUND_BINDS,
+  mouseCode,
+  MuteHold,
   orderKeys,
   sameKeys,
   soundActionName,
   STOP_SOUNDS_ACTION,
   toGlobalAccelerator,
   toScanSpec,
+  usesMouse,
 } from '../../../shared/src/keybinds.js';
 
 const press = (tracker: KeyTracker, ...codes: string[]) => codes.forEach((code) => tracker.press({ code }));
@@ -185,7 +188,7 @@ describe('atalhos dos sons do quadro de som', () => {
 
 describe('dar um atalho que já está em uso', () => {
   const current = {
-    keybinds: { mute: ['KeyM'], deafen: null, stopSounds: ['F13'] },
+    keybinds: { mute: ['KeyM'], holdMute: null, deafen: null, stopSounds: ['F13'] },
     soundKeybinds: { palmas: ['Shift', 'KeyU'], buzina: ['F14'] },
   };
 
@@ -204,7 +207,7 @@ describe('dar um atalho que já está em uso', () => {
     expect(toSound.taken).toEqual([{ action: 'stopSounds' }]);
 
     const toAction = assignKeybind(current, { action: 'deafen' }, ['F14']);
-    expect(toAction.keybinds).toEqual({ mute: ['KeyM'], deafen: ['F14'], stopSounds: ['F13'] });
+    expect(toAction.keybinds).toEqual({ mute: ['KeyM'], holdMute: null, deafen: ['F14'], stopSounds: ['F13'] });
     expect(toAction.soundKeybinds).toEqual({ palmas: ['Shift', 'KeyU'] });
     expect(toAction.taken).toEqual([{ sound: 'buzina' }]);
   });
@@ -218,8 +221,73 @@ describe('dar um atalho que já está em uso', () => {
   it('com null só remove o atalho do alvo', () => {
     expect(assignKeybind(current, { sound: 'buzina' }, null).soundKeybinds).toEqual({ palmas: ['Shift', 'KeyU'] });
     const noMute = assignKeybind(current, { action: 'mute' }, null);
-    expect(noMute.keybinds).toEqual({ mute: null, deafen: null, stopSounds: ['F13'] });
+    expect(noMute.keybinds).toEqual({ mute: null, holdMute: null, deafen: null, stopSounds: ['F13'] });
     expect(noMute.soundKeybinds).toEqual(current.soundKeybinds);
     expect(noMute.taken).toEqual([]);
+  });
+});
+
+describe('botões do mouse', () => {
+  it('aceita o do meio e os laterais, nunca o esquerdo nem o direito', () => {
+    expect([0, 1, 2, 3, 4, 5].map(mouseCode)).toEqual([null, 'Mouse3', null, 'Mouse4', 'Mouse5', null]);
+  });
+
+  it('mostra o nome do botão, sozinho ou com teclas', () => {
+    expect(formatKeybind(['Mouse3'])).toBe('Botão do meio');
+    expect(formatKeybind(['Mouse4'])).toBe('Mouse 4');
+    expect(formatKeybind(['Mouse5', 'Ctrl'])).toBe('Ctrl + Mouse 5');
+    expect(isUsableKeybind(['Mouse4'])).toBe(true);
+  });
+
+  it('sabe quando a combinação usa o mouse', () => {
+    expect(usesMouse(['Mouse4'])).toBe(true);
+    expect(usesMouse(['Ctrl', 'Mouse5'])).toBe(true);
+    expect(usesMouse(['KeyV'])).toBe(false);
+  });
+
+  it('tem um código próprio para o leitor nativo, e nunca vira atalho do Windows', () => {
+    expect(toScanSpec(['Mouse3'])).toBe('F003');
+    expect(toScanSpec(['Mouse4'])).toBe('F004');
+    expect(toScanSpec(['Ctrl', 'Mouse5'])).toBe('1D|E01D+F005');
+    expect(toGlobalAccelerator(['Ctrl', 'Mouse4'])).toBeNull();
+  });
+});
+
+describe('MuteHold (mutar enquanto segura)', () => {
+  const open = { channelId: 'sala', canSpeak: true, muted: false };
+
+  it('fecha o microfone ao apertar e abre ao soltar', () => {
+    const hold = new MuteHold();
+    expect(hold.press(open)).toBe(true);
+    expect(hold.release({ channelId: 'sala', deafened: false })).toBe(true);
+    expect(hold.release({ channelId: 'sala', deafened: false })).toBe(false); // só uma vez
+  });
+
+  it('quem já estava mutado continua mutado ao soltar', () => {
+    const hold = new MuteHold();
+    expect(hold.press({ ...open, muted: true })).toBe(false);
+    expect(hold.release({ channelId: 'sala', deafened: false })).toBe(false);
+  });
+
+  it('não faz nada fora de uma chamada nem onde não se pode falar', () => {
+    const hold = new MuteHold();
+    expect(hold.press({ ...open, channelId: null })).toBe(false);
+    expect(hold.press({ ...open, canSpeak: false })).toBe(false);
+    expect(hold.release({ channelId: null, deafened: false })).toBe(false);
+  });
+
+  it('não abre o microfone em outra sala, nem de quem ensurdeceu enquanto segurava', () => {
+    const hold = new MuteHold();
+    hold.press(open);
+    expect(hold.release({ channelId: 'outra', deafened: false })).toBe(false);
+    hold.press(open);
+    expect(hold.release({ channelId: 'sala', deafened: true })).toBe(false);
+  });
+
+  it('se a pessoa mexeu no microfone enquanto segurava, vale o que ela escolheu', () => {
+    const hold = new MuteHold();
+    hold.press(open);
+    hold.cancel();
+    expect(hold.release({ channelId: 'sala', deafened: false })).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import {
   keybindActionName,
   takenNote,
   toGlobalAccelerator,
+  usesMouse,
   type KeybindAction,
 } from '../../lib/keybinds';
 import { useKeybindRecorder } from '../../lib/useKeybindRecorder';
@@ -18,6 +19,10 @@ import { SettingsGroup } from './SettingsModal';
 
 const ROWS: { action: KeybindAction; description: string }[] = [
   { action: 'mute', description: 'Liga e desliga o seu microfone na chamada.' },
+  {
+    action: 'holdMute',
+    description: 'Fecha o seu microfone só enquanto você segura o botão ou a tecla. Ao soltar, ele volta como estava.',
+  },
   { action: 'deafen', description: 'Liga e desliga o som da chamada (desativar o som também muta o microfone).' },
   { action: 'stopSounds', description: 'Corta na hora os sons do quadro de som que você está tocando (o mesmo que o botão Parar).' },
 ];
@@ -46,8 +51,8 @@ export function ShortcutSettings() {
 
   return (
     <SettingsGroup
-      title="Atalhos de teclado"
-      hint="Clique em Gravar e aperte a tecla ou as teclas juntas, como V ou Shift + V. Os atalhos só funcionam durante uma chamada."
+      title="Atalhos de teclado e mouse"
+      hint="Clique em Gravar e aperte a tecla, as teclas juntas (como Shift + V) ou um botão do mouse: o do meio ou os laterais. Os atalhos só funcionam durante uma chamada."
     >
       {ROWS.map(({ action, description }) => (
         <KeybindRow
@@ -57,6 +62,7 @@ export function ShortcutSettings() {
           keys={keybinds[action]}
           global={canGlobal ? (status[keybindActionName(action)] ?? 'off') : null}
           watcher={watcher}
+          needsNewApp={!desktop?.onShortcutRelease && (action === 'holdMute' || usesMouse(keybinds[action] ?? []))}
           onChange={(keys) => setBind(action, keys)}
         />
       ))}
@@ -76,8 +82,9 @@ export function ShortcutSettings() {
   );
 }
 
-function globalNote(keys: string[], global: GlobalStatus | null, watcher: boolean): string | null {
+function globalNote(keys: string[], global: GlobalStatus | null, watcher: boolean, needsNewApp: boolean): string | null {
   if (global === null) return null;
+  if (needsNewApp) return 'Só vale com o Coreto em foco. Atualize o app para valer em qualquer programa, inclusive jogos.';
   if (global === 'game') return 'Vale em qualquer programa, inclusive jogos em tela cheia.';
   if (global === 'active') return 'Vale também com o Coreto em segundo plano.';
   if (global === 'taken') return 'Outro programa já usa esta combinação: ela só vale com o Coreto em foco.';
@@ -93,6 +100,7 @@ function KeybindRow({
   keys,
   global,
   watcher,
+  needsNewApp,
   onChange,
 }: {
   label: string;
@@ -100,6 +108,8 @@ function KeybindRow({
   keys: string[] | null;
   global: GlobalStatus | null;
   watcher: boolean;
+  /** O app instalado ainda não lê o mouse nem avisa quando o atalho é solto. */
+  needsNewApp: boolean;
   onChange: (keys: string[] | null) => void;
 }) {
   const [hint, setHint] = useState<string | null>(null);
@@ -114,11 +124,11 @@ function KeybindRow({
   const shown = recording
     ? held.length
       ? formatKeybind(held)
-      : 'Aperte as teclas…'
+      : 'Aperte a tecla ou o botão…'
     : keys
       ? formatKeybind(keys)
       : 'Sem atalho';
-  const note = !recording && keys ? globalNote(keys, global, watcher) : null;
+  const note = !recording && keys ? globalNote(keys, global, watcher, needsNewApp) : null;
 
   return (
     <div className="border-b border-line py-3 first:pt-0 last:border-0">

@@ -302,6 +302,11 @@ export class VoiceManager {
     return { camera: null };
   }
 
+  /** O microfone está fechado agora? (O estado da tela só acompanha depois de desenhar.) */
+  get muted(): boolean {
+    return this.mutedState;
+  }
+
   setMuted(muted: boolean): void {
     this.mutedState = muted;
     this.applyMic();

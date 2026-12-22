@@ -207,6 +207,12 @@ repassar ao helper. Sem o helper (desenvolvimento, ou fora do Windows) as combin
 `globalShortcut`, como antes. Limite do Windows: se o jogo roda **como administrador**, o Coreto também precisa rodar
 como administrador para ver as teclas.
 
+**Mouse e "mutar enquanto segura" (a partir da 0.8.0):** o helper também lê os botões do meio e laterais do mouse
+(códigos `F003`, `F004` e `F005`), só enquanto algum atalho usa um deles, porque o mouse manda centenas de avisos de
+movimento por segundo. E avisa quando o atalho é solto (`release`), o que o site recebe por `onShortcutRelease`; a
+existência dessa função é como o site sabe que o app entende o mouse. Num app mais antigo, esses atalhos valem só com o
+Coreto em foco, e a tela de atalhos pede para atualizar.
+
 **Botão de baixar no site:** a tela de login e Configurações → App de desktop (no navegador) têm o botão
 “Baixar para Windows”. Ele aponta para `/download`, que o servidor redireciona para o instalador da última release
 (consulta a API do GitHub e guarda o link por 10 minutos; se o GitHub falhar, cai na página de releases). Não precisa
@@ -683,7 +689,9 @@ guardado no aparelho (`localStorage`), porque o microfone do notebook não é o 
   começa ou para de assistir à transmissão que você faz ou assiste, e quando você muta ou ensurdece. Dá para desligar,
   ajustar o volume e ouvir cada um. Ensurdecido, você não ouve ninguém entrar ou sair. A regra de qual som tocar fica em
   `shared/src/call-sounds.ts`, com testes.
-- **Atalhos:** teclas para ativar/desativar o microfone e o som. Clique em Gravar e aperte a tecla ou as teclas juntas
+- **Atalhos:** teclas ou botões do mouse (o do meio e os laterais) para ativar/desativar o microfone e o som, para parar os
+  sons do quadro e para **mutar enquanto segura** (fecha o microfone ao apertar e volta como estava ao soltar; quem já
+  estava mutado continua mutado, regra em `MuteHold`, `shared/src/keybinds.ts`). Clique em Gravar e aperte a tecla ou as teclas juntas
   (até 4), como `V` ou `Shift + V`. Uma combinação é de um atalho só: dar a outro a passa para ele, sem perguntar. Na janela valem para qualquer combinação, mas só durante uma chamada, e uma tecla
   sem Ctrl/Alt/Win não dispara enquanto você digita num campo de texto. **No app de desktop** (a partir da 0.7.0),
   qualquer combinação, até uma tecla sozinha como `V`, vale em **qualquer programa, inclusive jogos em tela cheia**

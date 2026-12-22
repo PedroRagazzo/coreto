@@ -8,6 +8,7 @@ export * from '@shared/keybinds';
 /** O nome de cada ação, como aparece nas configurações. */
 export const KEYBIND_ACTION_LABELS: Record<KeybindAction, string> = {
   mute: 'Ativar/desativar microfone',
+  holdMute: 'Mutar enquanto segura',
   deafen: 'Ativar/desativar som',
   stopSounds: 'Parar os sons',
 };

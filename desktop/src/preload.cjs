@@ -61,4 +61,10 @@ contextBridge.exposeInMainWorld('coretoDesktop', {
     ipcRenderer.on('desktop:shortcut', handler);
     return () => ipcRenderer.removeListener('desktop:shortcut', handler);
   },
+  // O atalho foi solto. O site também usa a existência disto para saber que o app lê os botões do mouse.
+  onShortcutRelease: (/** @type {(action: unknown) => void} */ listener) => {
+    const handler = (/** @type {unknown} */ _event, /** @type {unknown} */ action) => listener(action);
+    ipcRenderer.on('desktop:shortcut-release', handler);
+    return () => ipcRenderer.removeListener('desktop:shortcut-release', handler);
+  },
 });

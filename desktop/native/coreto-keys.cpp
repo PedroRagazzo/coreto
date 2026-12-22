@@ -1,4 +1,4 @@
-// Vigia o teclado no Windows e avisa quando uma combinação de atalho é apertada, com qualquer programa em
+// Vigia o teclado (e os botões do mouse) no Windows e avisa quando um atalho é apertado e solto, com qualquer programa em
 // primeiro plano: um jogo em tela cheia, por exemplo. É o que o Electron (`globalShortcut`, que usa
 // RegisterHotKey) não consegue: o Windows não entrega esses atalhos a quem está atrás de um jogo, e uma tecla sozinha
 // (como "V") nem pode ser registrada. Aqui as teclas vêm do Raw Input com RIDEV_INPUTSINK, que entrega o teclado
@@ -10,8 +10,11 @@
 //             clear                     remove todos
 //   saída:    ready                     pronto para vigiar
 //             fire <ação>               o atalho foi apertado
+//             release <ação>            o atalho que foi apertado deixou de estar (uma das teclas foi solta)
 // Uma combinação são teclas separadas por "+"; cada tecla é uma lista de códigos de varredura (scan codes) em
 // hexadecimal separados por "|", qualquer um serve (ex.: Ctrl = "1D|E01D"; o prefixo E0 marca as teclas estendidas).
+// Os botões do mouse são F003 (meio), F004 e F005 (laterais). O mouse só é vigiado enquanto algum atalho usa um deles:
+// ele manda centenas de avisos de movimento por segundo.
 // O atalho dispara quando todas as teclas dele estão apertadas (podem haver outras, como as de andar num jogo) e
 // uma delas acabou de ser apertada. Havendo mais de um atalho satisfeito, vale o que tem mais teclas.
 // Para quando a entrada padrão fecha (o app fechou). Em caso de erro escreve "erro: ..." na saída de erro.
@@ -41,12 +44,19 @@ using KeyId = uint16_t;  // código de varredura; 0xE000 | código nas teclas es
 struct Bind {
   std::vector<std::vector<KeyId>> keys;  // cada tecla do atalho, com os códigos que a representam
   bool satisfied = false;
+  bool fired = false;  // avisou "fire" e ainda deve o "release"
 };
 
 std::mutex g_lock;
 std::map<std::string, Bind> g_binds;
 std::map<KeyId, DWORD> g_down;  // teclas apertadas agora e quando chegaram (GetTickCount)
 HWND g_window = nullptr;
+
+constexpr KeyId kMouse = 0xF000;  // F003, F004, F005: botões do mouse
+bool IsMouse(KeyId id) { return (id & 0xFF00) == kMouse; }
+/** Pede à janela para começar (wParam 1) ou parar (0) de receber o mouse. */
+constexpr UINT kWatchMouse = WM_APP + 1;
+bool g_mouseAsked = false;
 
 constexpr UINT_PTR kPruneTimer = 1;
 constexpr UINT kPruneMs = 500;
@@ -90,7 +100,7 @@ bool IsDown(const std::vector<KeyId>& alternatives) {
   return false;
 }
 
-/** Avisa os atalhos que acabaram de ficar completos; só o de mais teclas, se houver vários. */
+/** Avisa os atalhos que deixaram de valer e os que acabaram de ficar completos; destes, só o de mais teclas. */
 void Evaluate(bool keyWentDown) {
   std::vector<std::pair<size_t, std::string>> fresh;
   size_t biggest = 0;
@@ -105,21 +115,22 @@ void Evaluate(bool keyWentDown) {
     if (all) biggest = std::max(biggest, bind.keys.size());
     if (all && !bind.satisfied && keyWentDown) fresh.emplace_back(bind.keys.size(), action);
     bind.satisfied = all;
+    if (!all && bind.fired) {
+      bind.fired = false;
+      Say("release " + action);
+    }
   }
   for (const auto& [size, action] : fresh) {
     if (size == biggest) {
+      g_binds[action].fired = true;
       Say("fire " + action);
       return;
     }
   }
 }
 
-void OnKey(const RAWKEYBOARD& key) {
-  if (key.MakeCode == 0 || key.MakeCode == 0xFF) return;  // teclas "falsas" do Windows (overrun)
-  if (key.Flags & RI_KEY_E1) return;                      // Pause: sequência especial, sem uso em atalhos
-  KeyId id = static_cast<KeyId>((key.Flags & RI_KEY_E0 ? 0xE000 : 0) | (key.MakeCode & 0xFF));
-  bool up = (key.Flags & RI_KEY_BREAK) != 0;
-
+/** Uma tecla ou um botão foi apertado ou solto. */
+void OnInput(KeyId id, bool up) {
   std::lock_guard<std::mutex> guard(g_lock);
   if (up) {
     g_down.erase(id);
@@ -131,6 +142,55 @@ void OnKey(const RAWKEYBOARD& key) {
   Evaluate(fresh);
 }
 
+void OnKey(const RAWKEYBOARD& key) {
+  if (key.MakeCode == 0 || key.MakeCode == 0xFF) return;  // teclas "falsas" do Windows (overrun)
+  if (key.Flags & RI_KEY_E1) return;                      // Pause: sequência especial, sem uso em atalhos
+  KeyId id = static_cast<KeyId>((key.Flags & RI_KEY_E0 ? 0xE000 : 0) | (key.MakeCode & 0xFF));
+  OnInput(id, (key.Flags & RI_KEY_BREAK) != 0);
+}
+
+void OnMouse(const RAWMOUSE& mouse) {
+  const USHORT flags = mouse.usButtonFlags;
+  if (flags == 0) return;  // só movimento
+  if (flags & RI_MOUSE_MIDDLE_BUTTON_DOWN) OnInput(kMouse | 3, false);
+  if (flags & RI_MOUSE_MIDDLE_BUTTON_UP) OnInput(kMouse | 3, true);
+  if (flags & RI_MOUSE_BUTTON_4_DOWN) OnInput(kMouse | 4, false);
+  if (flags & RI_MOUSE_BUTTON_4_UP) OnInput(kMouse | 4, true);
+  if (flags & RI_MOUSE_BUTTON_5_DOWN) OnInput(kMouse | 5, false);
+  if (flags & RI_MOUSE_BUTTON_5_UP) OnInput(kMouse | 5, true);
+}
+
+/** O código virtual do Windows para uma tecla ou um botão, para perguntar se está apertado (0 = não sei). */
+UINT VirtualKey(KeyId id) {
+  if (IsMouse(id)) return id == (kMouse | 3) ? VK_MBUTTON : id == (kMouse | 4) ? VK_XBUTTON1 : VK_XBUTTON2;
+  return MapVirtualKeyW((id & 0xFF) | ((id & 0xE000) ? 0xE000 : 0), MAPVK_VSC_TO_VK_EX);
+}
+
+/** Começa ou para de receber o mouse (só a thread da janela chama). */
+void WatchMouse(bool on) {
+  RAWINPUTDEVICE mouse = {};
+  mouse.usUsagePage = 0x01;  // controles genéricos
+  mouse.usUsage = 0x02;      // mouse
+  mouse.dwFlags = on ? RIDEV_INPUTSINK : RIDEV_REMOVE;
+  mouse.hwndTarget = on ? g_window : nullptr;
+  if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse))) {
+    fprintf(stderr, "erro: RegisterRawInputDevices do mouse (%lu)\n", GetLastError());
+  }
+}
+
+/** Vigia o mouse só se algum atalho usa um botão dele. Chamar com `g_lock`. */
+void UpdateMouse() {
+  bool wanted = false;
+  for (const auto& [action, bind] : g_binds) {
+    for (const auto& key : bind.keys) {
+      for (KeyId id : key) wanted = wanted || IsMouse(id);
+    }
+  }
+  if (wanted == g_mouseAsked) return;
+  g_mouseAsked = wanted;
+  PostMessageW(g_window, kWatchMouse, wanted ? 1 : 0, 0);
+}
+
 /**
  * Se o Windows perdeu um "soltou" (travar a tela com Win+L, Ctrl+Alt+Del...), a tecla ficaria presa como apertada
  * e o atalho dela nunca mais dispararia. De tempos em tempos, tira as que o sistema diz que já estão soltas.
@@ -140,8 +200,7 @@ void Prune() {
   DWORD now = GetTickCount();
   bool changed = false;
   for (auto it = g_down.begin(); it != g_down.end();) {
-    UINT scan = (it->first & 0xFF) | ((it->first & 0xE000) ? 0xE000 : 0);
-    UINT vk = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+    UINT vk = VirtualKey(it->first);
     bool pressed = vk == 0 || (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0;
     if (!pressed && now - it->second > kPruneGraceMs) {
       it = g_down.erase(it);
@@ -156,17 +215,19 @@ void Prune() {
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
   switch (message) {
     case WM_INPUT: {
-      UINT size = 0;
-      GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
-      if (size > 0 && size <= 1024) {
-        alignas(RAWINPUT) BYTE buffer[1024];
-        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, buffer, &size, sizeof(RAWINPUTHEADER)) == size) {
-          const RAWINPUT* input = reinterpret_cast<const RAWINPUT*>(buffer);
-          if (input->header.dwType == RIM_TYPEKEYBOARD) OnKey(input->data.keyboard);
-        }
+      alignas(RAWINPUT) BYTE buffer[1024];
+      UINT size = sizeof(buffer);
+      UINT read = GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, buffer, &size, sizeof(RAWINPUTHEADER));
+      if (read != static_cast<UINT>(-1) && read >= sizeof(RAWINPUTHEADER)) {
+        const RAWINPUT* input = reinterpret_cast<const RAWINPUT*>(buffer);
+        if (input->header.dwType == RIM_TYPEKEYBOARD) OnKey(input->data.keyboard);
+        if (input->header.dwType == RIM_TYPEMOUSE) OnMouse(input->data.mouse);
       }
       return DefWindowProcW(window, message, wParam, lParam);  // o Windows pede que se chame para limpar a fila
     }
+    case kWatchMouse:
+      WatchMouse(wParam != 0);
+      return 0;
     case WM_TIMER:
       if (wParam == kPruneTimer) Prune();
       return 0;
@@ -188,6 +249,7 @@ void HandleLine(const std::string& line) {
   std::lock_guard<std::mutex> guard(g_lock);
   if (command == "clear") {
     g_binds.clear();
+    UpdateMouse();
   } else if (command == "set") {
     std::string action, combo;
     words >> action >> combo;
@@ -195,9 +257,11 @@ void HandleLine(const std::string& line) {
     Bind bind;
     if (combo.empty() || !ParseCombo(combo, &bind)) {
       g_binds.erase(action);
+      UpdateMouse();
       return;
     }
     g_binds[action] = bind;
+    UpdateMouse();
     Evaluate(false);  // o que já estiver apertado agora não dispara; só o próximo aperto
   }
 }

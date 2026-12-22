@@ -1,5 +1,6 @@
 // Chamada de voz: entrar e sair, mutar, transmissões de tela, câmera, música e quadro de som.
 
+import { MuteHold } from '@shared/keybinds';
 import { hasPermission, Permission } from '@shared/permissions';
 import type { Id, SpaceSnapshot } from '@shared/models';
 import type { Ack } from '@shared/protocol';
@@ -13,6 +14,8 @@ export function createVoiceActions(ctx: ActionContext) {
   const { dispatch, stateRef, socketRef, voiceRef, identityRef } = ctx;
 
   const emitVoiceState = (muted: boolean, deafened: boolean) => socketRef.current?.emit('voice:state', { muted, deafened });
+
+  const hold = new MuteHold();
 
   /** Entra num canal de voz do espaço aberto; resolve `true` se ficou conectado a ele. */
   const joinVoice = async (
@@ -266,8 +269,20 @@ export function createVoiceActions(ctx: ActionContext) {
       dispatch({ type: 'callView', open: false });
     },
 
+    holdMute(held) {
+      const { myVoice } = stateRef.current;
+      const voice = voiceRef.current;
+      if (!voice) return;
+      // Pelo estado do microfone, não o da tela: soltar e apertar de novo pode ser mais rápido que o desenho.
+      if (!(held ? hold.press({ ...myVoice, muted: voice.muted }) : hold.release(myVoice))) return;
+      voice.setMuted(held);
+      dispatch({ type: 'voice:self', patch: { muted: held } });
+      emitVoiceState(held, myVoice.deafened);
+    },
+
     toggleMute() {
       const { myVoice } = stateRef.current;
+      hold.cancel();
       if (!myVoice.channelId || !myVoice.canSpeak) return;
       const muted = !myVoice.muted;
       const deafened = muted ? myVoice.deafened : false; // abrir o microfone também reativa o som
@@ -279,6 +294,7 @@ export function createVoiceActions(ctx: ActionContext) {
 
     toggleDeafen() {
       const { myVoice } = stateRef.current;
+      hold.cancel();
       if (!myVoice.channelId) return;
       const deafened = !myVoice.deafened;
       const muted = deafened || !myVoice.canSpeak; // ensurdecer também fecha o microfone

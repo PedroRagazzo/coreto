@@ -234,6 +234,8 @@ export interface RealtimeActions {
   search(req: SearchRequest): Promise<Ack<SearchResult>>;
   leaveVoice(): void;
   toggleMute(): void;
+  /** Mutar enquanto segura: `true` ao apertar, `false` ao soltar (volta como estava). */
+  holdMute(held: boolean): void;
   toggleDeafen(): void;
   /** Fecha o microfone de outra pessoa da sua chamada. */
   muteParticipant(userId: Id): void;

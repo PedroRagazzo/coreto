@@ -7,11 +7,13 @@ import {
   keybindRecording,
   KeyTracker,
   MAX_SOUND_BINDS,
+  mouseCode,
   sameKeys,
   soundActionName,
   STOP_SOUNDS_ACTION,
   toGlobalAccelerator,
   toScanSpec,
+  usesMouse,
 } from '../lib/keybinds';
 import { readSoundboardVolume } from '../lib/soundboard';
 import { playSound } from '../lib/sounds';
@@ -92,7 +94,13 @@ export function useGlobalShortcutStatus(): Record<string, GlobalStatus> {
   );
 }
 
-/** Um atalho valendo agora: mutar, ensurdecer, parar os sons, ou tocar um som do quadro de som (`clipId`). */
+/** O app avisa quando o atalho é solto e lê os botões do mouse (0.8.0 em diante). */
+const appReadsMouse = Boolean(desktop?.onShortcutRelease);
+
+/** Com o cursor num campo de texto, o atalho ainda vale? Uma tecla sozinha (ou com Shift) é texto; o mouse não é. */
+const worksWhileTyping = (keys: readonly string[]) => hasCommandModifier(keys) || usesMouse(keys);
+
+/** Um atalho valendo agora: mutar (de vez ou enquanto segura), ensurdecer, parar os sons, ou tocar um som do quadro de som (`clipId`). */
 interface Bind {
   id: string;
   keys: string[];
@@ -103,12 +111,13 @@ interface Bind {
  * Atalhos para mutar o microfone e o som, para tocar os sons do quadro de som e para pará-los. Na janela valem para
  * qualquer combinação. No app de desktop, qualquer combinação (até uma tecla sozinha) vale em qualquer programa,
  * inclusive um jogo em tela cheia; no app antigo, só as que têm Ctrl, Alt, Shift ou Win valem com o Coreto em segundo
- * plano (e só mutar e ensurdecer; os dos sons valem só com o Coreto em foco).
+ * plano (e só mutar e ensurdecer; os dos sons valem só com o Coreto em foco). Botões do mouse e "mutar enquanto segura"
+ * precisam do app 0.8.0 para valer fora do Coreto.
  */
 export function Shortcuts() {
   const { state, actions } = useRealtime();
   const { settings } = useSettings();
-  const { mute, deafen, stopSounds } = settings.keybinds;
+  const { mute, holdMute, deafen, stopSounds } = settings.keybinds;
   const { soundKeybinds, soundVolumes } = settings;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -130,13 +139,14 @@ export function Shortcuts() {
 
   const binds: Bind[] = [
     ...(mute ? [{ id: 'mute', keys: mute }] : []),
+    ...(holdMute ? [{ id: 'holdMute', keys: holdMute }] : []),
     ...(deafen ? [{ id: 'deafen', keys: deafen }] : []),
     ...(stopSounds ? [{ id: STOP_SOUNDS_ACTION, keys: stopSounds }] : []),
     ...soundBinds,
   ];
   const bindsKey = binds.map((b) => `${b.id}=${b.keys.join('+')}`).join('|');
-  const latest = useRef({ mute, deafen, stopSounds, binds, soundBinds, soundVolumes });
-  latest.current = { mute, deafen, stopSounds, binds, soundBinds, soundVolumes };
+  const latest = useRef({ mute, holdMute, deafen, stopSounds, binds, soundBinds, soundVolumes });
+  latest.current = { mute, holdMute, deafen, stopSounds, binds, soundBinds, soundVolumes };
 
   // Os sons só chegam quando o quadro é aberto: com atalhos guardados, carrega os do espaço que está na tela.
   const spaceId = state.snapshot?.space.id;
@@ -148,6 +158,7 @@ export function Shortcuts() {
 
   const run = useRef((bind: Bind) => {
     if (bind.id === 'mute') return actionsRef.current.toggleMute();
+    if (bind.id === 'holdMute') return actionsRef.current.holdMute(true);
     if (bind.id === 'deafen') return actionsRef.current.toggleDeafen();
     if (bind.id === STOP_SOUNDS_ACTION) return actionsRef.current.stopSounds();
     // Um som: só com você numa chamada e ouvindo, como os botões do quadro.
@@ -163,28 +174,71 @@ export function Shortcuts() {
   // Na janela do Coreto.
   useEffect(() => {
     const tracker = new KeyTracker();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || keybindRecording.active) return;
-      const keys = tracker.press(event);
-      if (event.repeat) return;
+    /** O atalho de mutar enquanto segura foi apertado aqui (e não pelo app): as teclas que o mantêm. */
+    let holding: string[] | null = null;
+    /** Botões do mouse que viraram atalho agora: não voltam a página nem abrem link até serem soltos. */
+    const taken = new Set<string>();
+    const release = () => {
+      if (!holding) return;
+      holding = null;
+      actionsRef.current.holdMute(false);
+    };
+    /** Apertou uma tecla ou um botão: aciona o atalho completo, se houver. */
+    const down = (event: Event, code: string, repeat = false) => {
+      if (keybindRecording.active) return;
+      const keys = tracker.press({ code });
+      if (repeat) return;
       for (const bind of latest.current.binds) {
-        // Se o atalho já vale no sistema inteiro, o Windows o entrega pelo app: não dispare duas vezes.
-        if (isGlobal(globalStatus[bind.id]) || !sameKeys(keys, bind.keys)) continue;
+        if (!sameKeys(keys, bind.keys)) continue;
         // Digitando, uma tecla sozinha (ou com Shift) é texto, não atalho.
-        if (isTypingTarget(event.target) && !hasCommandModifier(bind.keys)) continue;
+        if (isTypingTarget(event.target) && !worksWhileTyping(bind.keys)) continue;
+        if (usesMouse([code])) {
+          taken.add(code);
+          event.preventDefault();
+        }
+        // Se o atalho já vale no sistema inteiro, o Windows o entrega pelo app: não dispare duas vezes.
+        if (isGlobal(globalStatus[bind.id])) continue;
         event.preventDefault();
+        if (bind.id === 'holdMute') holding = bind.keys;
         run.current(bind);
         return;
       }
     };
-    const onKeyUp = (event: KeyboardEvent) => void tracker.release(event);
-    const onBlur = () => tracker.clear();
+    const up = (code: string) => {
+      const keys = tracker.release({ code });
+      if (holding && !holding.every((key) => keys.includes(key))) release();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.isComposing) down(event, event.code, event.repeat);
+    };
+    const onKeyUp = (event: KeyboardEvent) => up(event.code);
+    const onMouseDown = (event: MouseEvent) => {
+      const code = mouseCode(event.button);
+      if (code) down(event, code);
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      const code = mouseCode(event.button);
+      if (!code) return;
+      if (taken.delete(code)) event.preventDefault();
+      up(code);
+    };
+    // Sem foco, o "soltou" não chega: esquece o que estava apertado e devolve o microfone.
+    const onBlur = () => {
+      tracker.clear();
+      taken.clear();
+      release();
+    };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('mouseup', onMouseUp, true);
     window.addEventListener('blur', onBlur);
     return () => {
+      release();
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
       window.removeEventListener('blur', onBlur);
     };
   }, [bindsKey]);
@@ -192,21 +246,29 @@ export function Shortcuts() {
   // Fora da janela (só no app de desktop).
   useEffect(() => {
     if (!desktop?.setKeyBinds && !desktop?.setGlobalShortcuts) return;
-    const { mute: muteKeys, deafen: deafenKeys, stopSounds: stopKeys, soundBinds } = latest.current;
+    const { mute: muteKeys, holdMute: holdKeys, deafen: deafenKeys, stopSounds: stopKeys, soundBinds } = latest.current;
     // O de parar vai antes dos sons: se passar do limite do app, quem fica de fora é o último som.
     const sounds: Bind[] = [...(stopKeys ? [{ id: STOP_SOUNDS_ACTION, keys: stopKeys }] : []), ...soundBinds];
     const accelerators = { mute: toGlobalAccelerator(muteKeys), deafen: toGlobalAccelerator(deafenKeys) };
     let current = true;
+    // O app antigo diria que vigia um botão do mouse, mas nunca o veria: melhor o atalho valer só com o Coreto em foco.
+    const specOf = (keys: string[] | null) => (keys && usesMouse(keys) && !appReadsMouse ? null : toScanSpec(keys));
     if (desktop.setKeyBinds) {
       // App novo: o leitor de teclado vigia qualquer combinação, e o atalho do Windows fica de reserva.
       const request: Record<string, { spec: string | null; accelerator: string | null }> = {
-        mute: { spec: toScanSpec(muteKeys), accelerator: accelerators.mute },
-        deafen: { spec: toScanSpec(deafenKeys), accelerator: accelerators.deafen },
+        mute: { spec: specOf(muteKeys), accelerator: accelerators.mute },
+        deafen: { spec: specOf(deafenKeys), accelerator: accelerators.deafen },
       };
-      for (const bind of sounds) request[bind.id] = { spec: toScanSpec(bind.keys), accelerator: toGlobalAccelerator(bind.keys) };
+      // Segurar precisa do aviso de "soltou", que só o leitor do app novo dá (o atalho do Windows não avisa).
+      if (holdKeys && appReadsMouse) request.holdMute = { spec: specOf(holdKeys), accelerator: null };
+      for (const bind of sounds) request[bind.id] = { spec: specOf(bind.keys), accelerator: toGlobalAccelerator(bind.keys) };
       void desktop.setKeyBinds(request).then((result) => {
         if (!current) return;
-        const next: Record<string, GlobalStatus> = { mute: statusOf(result?.mute), deafen: statusOf(result?.deafen) };
+        const next: Record<string, GlobalStatus> = {
+          mute: statusOf(result?.mute),
+          holdMute: statusOf(result?.holdMute),
+          deafen: statusOf(result?.deafen),
+        };
         for (const bind of sounds) next[bind.id] = statusOf(result?.[bind.id]);
         setGlobalStatus(next);
       });
@@ -223,12 +285,17 @@ export function Shortcuts() {
       const bind = latest.current.binds.find((b) => b.id === action);
       if (!bind) return;
       // Com o Coreto em foco e você digitando, uma tecla sozinha (ou com Shift) é texto, não atalho: a mesma regra da janela.
-      if (document.hasFocus() && isTypingTarget(document.activeElement) && !hasCommandModifier(bind.keys)) return;
+      if (document.hasFocus() && isTypingTarget(document.activeElement) && !worksWhileTyping(bind.keys)) return;
       run.current(bind);
+    });
+    const stopRelease = desktop.onShortcutRelease?.((action) => {
+      if (action === 'holdMute') actionsRef.current.holdMute(false);
     });
     return () => {
       current = false;
       stop?.();
+      stopRelease?.();
+      actionsRef.current.holdMute(false); // o app troca os atalhos e não avisa mais que o de antes foi solto
     };
   }, [bindsKey]);
 

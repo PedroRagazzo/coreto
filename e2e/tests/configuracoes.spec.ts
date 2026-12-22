@@ -129,4 +129,105 @@ test.describe('atalhos de teclado', () => {
     await expect(deafen).toContainText('Sem atalho');
     await ana.context.close();
   });
+
+  test('segurar o botão do mouse muta, e soltar abre o microfone de novo', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    const { page } = bruno;
+    await joinCall(ana.page);
+    await joinCall(page);
+    await page.getByRole('button', { name: 'Configurações' }).first().click();
+    await page.getByRole('button', { name: 'Atalhos', exact: true }).click();
+    const row = page.locator('div.border-b', { hasText: 'Mutar enquanto segura' });
+    await row.getByRole('button', { name: 'Gravar' }).click();
+    // O Playwright só aperta os botões esquerdo, do meio e direito; os laterais seguem o mesmo caminho.
+    await page.mouse.click(5, 5, { button: 'middle' });
+    await expect(row).toContainText('Botão do meio');
+    await page.keyboard.press('Escape');
+    await expect(row).toHaveCount(0);
+
+    const mutedForAna = ana.page.getByRole('list', { name: 'Pessoas na chamada' }).getByLabel('Microfone desativado');
+    const closed = page.getByRole('button', { name: 'Ativar microfone', exact: true }).first();
+    const opened = page.getByRole('button', { name: 'Desativar microfone', exact: true }).first();
+    await page.mouse.down({ button: 'middle' });
+    await expect(closed).toBeVisible();
+    await expect(mutedForAna).toBeVisible();
+    await page.mouse.up({ button: 'middle' });
+    await expect(opened).toBeVisible();
+    await expect(mutedForAna).toHaveCount(0);
+
+    // Quem já estava mutado continua mutado depois de soltar.
+    await opened.click();
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.up({ button: 'middle' });
+    await page.waitForTimeout(300);
+    await expect(closed).toBeVisible();
+    await closed.click();
+    await expect(opened).toBeVisible();
+
+    // Digitando na conversa, o botão do mouse também vale (não é texto), e um toque rápido não deixa mutado.
+    await page.getByRole('button', { name: 'geral', exact: true }).click();
+    await page.getByRole('textbox', { name: /^Mensagem para / }).focus();
+    await page.mouse.down({ button: 'middle' });
+    await expect(closed).toBeVisible();
+    await page.mouse.up({ button: 'middle' });
+    await expect(opened).toBeVisible();
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.up({ button: 'middle' });
+    await page.waitForTimeout(300);
+    await expect(opened).toBeVisible();
+
+    // Se a janela perde o foco com o botão apertado, o "soltou" não chega: o microfone volta mesmo assim.
+    await page.mouse.down({ button: 'middle' });
+    await expect(closed).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(opened).toBeVisible();
+    await page.mouse.up({ button: 'middle' });
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
+  test('no app de desktop, o aviso de apertou e soltou vem do app; o app antigo só usa o mouse com o Coreto em foco', async ({ browser }) => {
+    const bruno = await openPerson(browser, 'Bruno');
+    const { page } = bruno;
+    // O app de mentira: guarda o que o site pediu e deixa o teste avisar que o atalho foi apertado e solto.
+    const fakeApp = (canRelease: boolean) =>
+      page.addInitScript((release) => {
+        const w = window as unknown as Record<string, unknown>;
+        w.__asked = {};
+        w.coretoDesktop = {
+          version: '0.0.0',
+          platform: 'win32',
+          getUpdateState: async () => ({ status: 'latest' }),
+          onUpdateState: () => () => {},
+          getOpenAtLogin: async () => null,
+          setKeyBinds: async (binds: Record<string, { spec: string | null }>) => {
+            w.__asked = binds;
+            return Object.fromEntries(Object.entries(binds).map(([name, bind]) => [name, bind.spec ? 'watcher' : 'off']));
+          },
+          onShortcut: (listener: unknown) => ((w.__press = listener), () => {}),
+          ...(release && { onShortcutRelease: (listener: unknown) => ((w.__release = listener), () => {}) }),
+        };
+        localStorage.setItem('coreto.settings', JSON.stringify({ keybinds: { holdMute: ['Mouse4'], mute: ['Mouse5'] } }));
+      }, canRelease);
+    const asked = () => page.evaluate(() => (window as unknown as { __asked: Record<string, { spec: string | null }> }).__asked);
+
+    await fakeApp(true);
+    await page.reload();
+    await joinCall(page);
+    await expect.poll(async () => (await asked()).holdMute?.spec).toBe('F004');
+    expect((await asked()).mute.spec).toBe('F005');
+    const opened = page.getByRole('button', { name: 'Desativar microfone', exact: true }).first();
+    const closed = page.getByRole('button', { name: 'Ativar microfone', exact: true }).first();
+    await page.evaluate(() => (window as unknown as { __press: (a: string) => void }).__press('holdMute'));
+    await expect(closed).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __release: (a: string) => void }).__release('holdMute'));
+    await expect(opened).toBeVisible();
+
+    await fakeApp(false);
+    await page.reload();
+    await expect.poll(async () => 'mute' in (await asked())).toBe(true);
+    expect((await asked()).mute.spec).toBeNull();
+    expect(await asked()).not.toHaveProperty('holdMute');
+    await bruno.context.close();
+  });
 });
