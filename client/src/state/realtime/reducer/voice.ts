@@ -28,14 +28,6 @@ export function voiceSelf(state: RealtimeState, action: ActionOf<'voice:self'>):
   return { ...state, myVoice };
 }
 
-export function speaking(state: RealtimeState, action: ActionOf<'speaking'>): RealtimeState {
-  return { ...state, speaking: Object.fromEntries(action.userIds.map((id) => [id, true as const])) };
-}
-
-export function quality(state: RealtimeState, action: ActionOf<'quality'>): RealtimeState {
-  return { ...state, quality: action.quality };
-}
-
 export function musicState(state: RealtimeState, action: ActionOf<'music:state'>): RealtimeState {
   return { ...state, music: action.state ? { state: action.state, receivedAt: Date.now() } : null };
 }

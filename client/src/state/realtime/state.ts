@@ -1,6 +1,5 @@
 // O estado global em tempo real: o formato dele e o ponto de partida.
 
-import type { ConnectionQuality } from '@shared/connection-quality';
 import type { AccountMask } from '@shared/mask';
 import type {
   DirectConversation,
@@ -88,10 +87,6 @@ export interface RealtimeState {
   myVoice: MyVoiceState;
   /** canal → menções suas ainda não vistas (de todos os espaços) */
   mentions: Record<Id, MentionCount>;
-  /** Quem está falando agora na sua chamada (medido localmente). */
-  speaking: Record<Id, true>;
-  /** A qualidade da conexão com cada pessoa da sua chamada, e a sua quando dá para saber (medido localmente). */
-  quality: Record<Id, ConnectionQuality>;
   /** O bot de música na sua sala de voz, com a hora local em que o estado chegou (para andar a barra de progresso). */
   music: { state: MusicState; receivedAt: number } | null;
   /** Sua tela, enquanto você transmite (para a prévia). */
@@ -160,8 +155,6 @@ export const initialState: RealtimeState = {
   voice: {},
   myVoice: IDLE_VOICE,
   mentions: {},
-  speaking: {},
-  quality: {},
   music: null,
   myScreen: null,
   screens: {},
