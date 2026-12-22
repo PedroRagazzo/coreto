@@ -9,6 +9,9 @@
 # Portas na VPS: 3490 (UDP e TCP) e 40000-40199 (UDP, áudio e vídeo retransmitidos).
 # Escolhidas para conviver com outro coturn no mesmo host (3478 e 49152-65535).
 #
+# Cotas: cada pessoa da chamada abre uma conexão com cada outra, e cada conexão pede uma retransmissão por endereço de
+# TURN_URLS (UDP e TCP). Com 12 por pessoa, a sétima pessoa na sala já passava do limite.
+#
 # A configuração vai por arquivo (gerado na subida), não por uma lista longa
 # de flags: o parser de linha de comando do turnserver é frágil com muitas flags.
 
@@ -57,8 +60,8 @@ services:
         no-dtls
         no-tcp-relay
         no-multicast-peers
-        total-quota=100
-        user-quota=12
+        total-quota=200
+        user-quota=32
         stale-nonce=600
         log-file=stdout
         simple-log

@@ -4,7 +4,7 @@ import { Check, CircleCheck, CircleX, Copy, Info, LoaderCircle, Stethoscope, Tri
 import { useRef, useState } from 'react';
 import { MIC_TEST_MS, runDiagnostics } from '../../lib/diagnostics';
 import { clearDrops, readDrops } from '../../lib/dropLog';
-import { useRealtime } from '../../state/realtime';
+import { useLiveStores, useRealtime } from '../../state/realtime';
 import { useSettings } from '../../state/settings';
 import { SettingsGroup } from './SettingsModal';
 import { UsageMeter } from './UsageMeter';
@@ -32,6 +32,7 @@ const VERDICT_STYLE: Record<Verdict, { icon: typeof Info; color: string; label: 
  */
 export function DiagnosticsSettings() {
   const { state, actions } = useRealtime();
+  const live = useLiveStores();
   const { settings } = useSettings();
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<Partial<Record<DiagnosticCheck['id'], DiagnosticCheck | 'running'>>>({});
@@ -47,7 +48,8 @@ export function DiagnosticsSettings() {
     setResults({});
     setMicDb(null);
     setCopied(null);
-    const { quality, myVoice, connectionError } = stateRef.current;
+    const { myVoice, connectionError } = stateRef.current;
+    const quality = live.quality.get();
     try {
       const finished = await runDiagnostics({
         prefs: settings.voice,

@@ -44,6 +44,9 @@ type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 
 let context: SinkContext | null = null;
 let sinkId: string | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+/** Depois do último som, quanto esperar para suspender: um `AudioContext` rodando mantém o áudio do sistema acordado. */
+const IDLE_MS = 2_000;
 
 export interface SoundOutput {
   /** 0 a 1. */
@@ -82,6 +85,9 @@ export function playSound(kind: SoundKind, { volume, outputDeviceId }: SoundOutp
       osc.start(from);
       osc.stop(from + note.length + 0.02);
     }
+    clearTimeout(idleTimer);
+    const lasts = Math.max(...tone.notes.map((note) => note.at + note.length));
+    idleTimer = setTimeout(() => void ctx.suspend().catch(() => {}), lasts * 1000 + IDLE_MS);
   } catch {
     // sem áudio disponível: sem som, sem problema
   }

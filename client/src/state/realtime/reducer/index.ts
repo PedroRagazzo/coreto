@@ -119,10 +119,6 @@ function apply(state: RealtimeState, action: Action): RealtimeState {
       return voice.voiceUpdate(state, action);
     case 'voice:self':
       return voice.voiceSelf(state, action);
-    case 'speaking':
-      return voice.speaking(state, action);
-    case 'quality':
-      return voice.quality(state, action);
     case 'music:state':
       return voice.musicState(state, action);
     case 'sounds:set':

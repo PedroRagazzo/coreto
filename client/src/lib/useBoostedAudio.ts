@@ -82,52 +82,59 @@ export function useBoostedAudio(
   const wanted = useRef({ volume, silent, outputDeviceId });
   wanted.current = { volume, silent, outputDeviceId };
 
+  // Sem faixa de som não há o que tocar, e um `AudioContext` aberto mantém o áudio do sistema acordado.
+  const active = enabled && hasAudio;
+  // O nivelador (e a medida dele, 10 vezes por segundo) só trabalha acima de 100%.
+  const boosting = active && !silent && volume > 1;
+
   useEffect(() => {
-    if (!enabled || !stream) return;
+    if (!active || !stream) return;
     const g = buildGraph();
     graph.current = g;
     routeToOutput(g.context, wanted.current.outputDeviceId);
     void g.context.resume().catch(() => {});
+    return () => {
+      graph.current = null;
+      g.close();
+    };
+  }, [active, stream]);
+
+  // O som da tela pode chegar depois do vídeo: religa a fonte quando as faixas mudam.
+  useEffect(() => {
+    const g = graph.current;
+    if (g && stream && active) g.connect(stream);
+  }, [stream, active]);
+
+  useEffect(() => {
+    const g = graph.current;
+    if (!g || !boosting) return;
     let state = initialLeveler();
     let last = performance.now();
     const timer = setInterval(() => {
       const now = performance.now();
       const dt = Math.min((now - last) / 1000, 0.25);
       last = now;
-      const { volume: v, silent: s } = wanted.current;
-      if (s || v <= 1) {
-        // Sem nivelamento: o ganho volta a 1 e o nivelador recomeça do zero na próxima vez.
-        state = initialLeveler();
-        g.leveler.gain.setTargetAtTime(1, g.context.currentTime, 0.1);
-        return;
-      }
       g.meter.getFloatTimeDomainData(g.samples);
-      state = levelerStep(state, rmsDb(g.samples), dt, streamLevelerParams(v));
+      state = levelerStep(state, rmsDb(g.samples), dt, streamLevelerParams(wanted.current.volume));
       g.leveler.gain.setTargetAtTime(dbToLinear(state.gainDb), g.context.currentTime, 0.08);
     }, POLL_MS);
     return () => {
       clearInterval(timer);
-      graph.current = null;
-      g.close();
+      // Sem nivelamento: o ganho volta a 1 e o nivelador recomeça do zero na próxima vez.
+      g.leveler.gain.setTargetAtTime(1, g.context.currentTime, 0.1);
     };
-  }, [enabled, stream]);
-
-  // O som da tela pode chegar depois do vídeo: religa a fonte quando as faixas mudam.
-  useEffect(() => {
-    const g = graph.current;
-    if (g && stream && enabled) g.connect(stream);
-  }, [stream, enabled, hasAudio]);
+  }, [boosting, stream]);
 
   // Trocar de fone nas configurações vale na hora, sem sair da transmissão.
   useEffect(() => {
     const g = graph.current;
     if (g) routeToOutput(g.context, outputDeviceId);
-  }, [outputDeviceId, enabled, stream]);
+  }, [outputDeviceId, active, stream]);
 
   useEffect(() => {
     const g = graph.current;
     if (!g) return;
     g.gain.gain.setTargetAtTime(silent ? 0 : Math.min(1, Math.max(0, volume)), g.context.currentTime, 0.03);
     if (!silent) void g.context.resume().catch(() => {});
-  }, [volume, silent, enabled, stream]);
+  }, [volume, silent, active, stream]);
 }

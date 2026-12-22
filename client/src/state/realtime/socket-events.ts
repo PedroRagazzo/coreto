@@ -18,6 +18,7 @@ import type { NotificationPrefs } from '../../lib/settings';
 import { VoiceManager } from '../../lib/voice';
 import { displayNameOf } from '../selectors';
 import type { ActionContext } from './context';
+import type { LiveStores } from './live';
 import { IDLE_VOICE, type ResumableCall } from './state';
 import type { RealtimeActions } from './types';
 
@@ -39,11 +40,13 @@ export interface SocketOptions {
   notificationPrefsRef: MutableRefObject<NotificationPrefs>;
   /** Na primeira conexão abre o primeiro espaço; nas reconexões, reabre o atual. */
   firstSessionRef: MutableRefObject<boolean>;
+  /** Quem fala e a qualidade da conexão, fora do estado global (ver live.ts). */
+  live: LiveStores;
   /** O servidor recusou a sessão guardada: é preciso entrar de novo. */
   onSessionInvalidRef: MutableRefObject<() => void>;
 }
 
-export function connectSocket({ token, ctx, actions, notificationPrefsRef, firstSessionRef, onSessionInvalidRef }: SocketOptions): () => void {
+export function connectSocket({ token, ctx, actions, live, notificationPrefsRef, firstSessionRef, onSessionInvalidRef }: SocketOptions): () => void {
   const { dispatch, stateRef, socketRef, voiceRef } = ctx;
   const socket = createSocket(token);
 
@@ -83,8 +86,8 @@ export function connectSocket({ token, ctx, actions, notificationPrefsRef, first
   };
 
   const voice = new VoiceManager(socket, {
-    onSpeaking: (speaking) => dispatch({ type: 'speaking', userIds: [...speaking] }),
-    onQuality: (quality) => dispatch({ type: 'quality', quality }),
+    onSpeaking: (speaking) => live.speaking.set(speaking),
+    onQuality: (quality) => live.quality.set(quality),
     onRemoteScreen: (userId, stream) => dispatch({ type: 'screen:remote', userId, stream }),
     onRemoteCamera: (userId, stream) => dispatch({ type: 'camera:remote', userId, stream }),
     onScreenEnded: () => actions.stopScreenShare(),

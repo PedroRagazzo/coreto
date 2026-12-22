@@ -17,6 +17,7 @@ import { DEFAULT_SETTINGS } from '../../lib/settings';
 import type { VoiceManager } from '../../lib/voice';
 import { useSettings } from '../settings';
 import { createActions } from './actions';
+import { createLiveStores, LiveContext } from './live';
 import type { ActionContext } from './context';
 import { useReadTracking, useUnreadTitle, useVoiceSync } from './effects';
 import { reducer } from './reducer';
@@ -61,10 +62,11 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
     [dispatch],
   );
   const actions = useMemo(() => createActions(ctx), [ctx]);
+  const live = useMemo(createLiveStores, []);
 
   useEffect(
-    () => connectSocket({ token: identity.token, ctx, actions, notificationPrefsRef, firstSessionRef, onSessionInvalidRef }),
-    [identity, ctx, actions],
+    () => connectSocket({ token: identity.token, ctx, actions, live, notificationPrefsRef, firstSessionRef, onSessionInvalidRef }),
+    [identity, ctx, actions, live],
   );
 
   const { settings } = useSettings();
@@ -75,7 +77,11 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
   useVoiceSync(state, ctx, settings.voice, identity);
 
   const value = useMemo(() => ({ state, actions }), [state, actions]);
-  return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
+  return (
+    <RealtimeContext.Provider value={value}>
+      <LiveContext.Provider value={live}>{children}</LiveContext.Provider>
+    </RealtimeContext.Provider>
+  );
 }
 
 export function useRealtime(): RealtimeContextValue {

@@ -1,8 +1,8 @@
-import type { Channel, Id } from '@shared/models';
+import type { Channel, Id, VoiceParticipant } from '@shared/models';
 import { hasPermission, Permission } from '@shared/permissions';
 import { ChevronDown, ChevronRight, Hash, HeadphoneOff, Lock, MicOff, Plus, Settings, Volume2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { useRealtime } from '../state/realtime';
+import { useConnectionQuality, useIsSpeaking, useRealtime } from '../state/realtime';
 import { can, displayNameOf, groupChannels } from '../state/selectors';
 import { Avatar } from './Avatar';
 import { useMobileNav } from './layout/mobile-nav';
@@ -236,32 +236,8 @@ function VoiceChannelItem({ channel, onEdit }: ChannelItemProps) {
       {participants.length > 0 && (
         <ul aria-label={`Na sala ${channel.name}`} className="mt-0.5 mb-1 ml-7 space-y-0.5">
           {participants.map((p) => {
-            const user = state.users[p.userId];
             const name = displayNameOf(state.snapshot, state.users, p.userId);
-            // Só dá para medir quem fala na chamada em que você está.
-            const speaking = isMine && Boolean(state.speaking[p.userId]) && !p.muted;
-            // Na lista, só aparece quando a conexão não está boa (na chamada em si, aparece sempre).
-            const quality = isMine ? state.quality[p.userId] : undefined;
-            const row = (
-              <>
-                <Avatar name={name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="xs" speaking={speaking} />
-                <span className={`min-w-0 flex-1 text-left ${speaking ? 'text-fg' : ''}`}>
-                  <span className="block truncate">
-                    {name}
-                    {speaking && <span className="sr-only"> (falando)</span>}
-                  </span>
-                  {p.streaming && p.streamTitle && <span className="block truncate text-xs text-faint">{p.streamTitle}</span>}
-                  {p.activity && <span className="block truncate text-xs text-faint">{p.activity}</span>}
-                </span>
-                {p.streaming && <LiveBadge />}
-                {quality && quality.level !== 'good' && <ConnectionIndicator quality={quality} own={p.userId === state.me?.id} />}
-                {p.deafened ? (
-                  <HeadphoneOff size={14} aria-label="Som desativado" className="shrink-0 text-dnd" />
-                ) : (
-                  p.muted && <MicOff size={14} aria-label="Microfone desativado" className="shrink-0 text-dnd" />
-                )}
-              </>
-            );
+            const row = <ParticipantRow participant={p} isMine={isMine} />;
             const rowClass = 'flex w-full items-center gap-2 rounded px-1.5 py-1 text-sm text-muted';
             return (
               <ParticipantItem
@@ -292,6 +268,41 @@ function VoiceChannelItem({ channel, onEdit }: ChannelItemProps) {
       )}
       {volumeMenu.menu}
     </li>
+  );
+}
+
+/**
+ * O conteúdo da linha de uma pessoa na sala. É um componente à parte para que só ela se redesenhe quando começa ou para de
+ * falar, e não a lista de canais inteira.
+ */
+function ParticipantRow({ participant: p, isMine }: { participant: VoiceParticipant; isMine: boolean }) {
+  const { state } = useRealtime();
+  const user = state.users[p.userId];
+  const name = displayNameOf(state.snapshot, state.users, p.userId);
+  // Só dá para medir quem fala na chamada em que você está.
+  const speaking = useIsSpeaking(p.userId) && isMine && !p.muted;
+  // Na lista, só aparece quando a conexão não está boa (na chamada em si, aparece sempre).
+  const connection = useConnectionQuality(p.userId);
+  const quality = isMine ? connection : undefined;
+  return (
+    <>
+      <Avatar name={name} color={user?.avatarColor ?? '#555'} image={user?.avatarId} size="xs" speaking={speaking} />
+      <span className={`min-w-0 flex-1 text-left ${speaking ? 'text-fg' : ''}`}>
+        <span className="block truncate">
+          {name}
+          {speaking && <span className="sr-only"> (falando)</span>}
+        </span>
+        {p.streaming && p.streamTitle && <span className="block truncate text-xs text-faint">{p.streamTitle}</span>}
+        {p.activity && <span className="block truncate text-xs text-faint">{p.activity}</span>}
+      </span>
+      {p.streaming && <LiveBadge />}
+      {quality && quality.level !== 'good' && <ConnectionIndicator quality={quality} own={p.userId === state.me?.id} />}
+      {p.deafened ? (
+        <HeadphoneOff size={14} aria-label="Som desativado" className="shrink-0 text-dnd" />
+      ) : (
+        p.muted && <MicOff size={14} aria-label="Microfone desativado" className="shrink-0 text-dnd" />
+      )}
+    </>
   );
 }
 

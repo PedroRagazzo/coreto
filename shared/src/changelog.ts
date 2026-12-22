@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-22-2',
+    title: 'Chamada mais leve',
+    items: [
+      {
+        title: 'Pesa menos no computador',
+        text: 'Durante a chamada a tela trabalha bem menos quando alguém fala, o que sobra para o jogo.',
+      },
+      {
+        title: 'Volta sozinha quando a internet volta',
+        text: 'Se a rede caiu e a voz de alguém ficou muda, a chamada tenta de novo sem precisar sair e entrar.',
+      },
+    ],
+  },
+  {
     id: '2026-12-22',
     title: 'Transmissão e chamada mais estáveis',
     items: [

@@ -1,6 +1,5 @@
 // As ações do reducer (o que muda no estado) e as ações que os componentes chamam (`RealtimeActions`).
 
-import type { ConnectionQuality } from '@shared/connection-quality';
 import type { AccountMask } from '@shared/mask';
 import type {
   Channel,
@@ -102,8 +101,6 @@ export type Action =
   | { type: 'voice:update'; channelId: Id; participants: VoiceParticipant[] }
   | { type: 'voice:self'; patch: Partial<MyVoiceState> }
   | { type: 'mentions:update'; mention: MentionCount }
-  | { type: 'speaking'; userIds: Id[] }
-  | { type: 'quality'; quality: Record<Id, ConnectionQuality> }
   | { type: 'music:state'; state: MusicState | null }
   | { type: 'screen:mine'; stream: MediaStream | null }
   | { type: 'screen:remote'; userId: Id; stream: MediaStream | null }

@@ -16,12 +16,16 @@ export class IceRecovery {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Falhas seguidas sem a conexão ter voltado. */
   private failures = 0;
+  /** A última notícia da conexão foi ruim ("disconnected" ou "failed"). */
+  private broken = false;
 
   /** `restart` reinicia o ICE da conexão (`pc.restartIce()`). */
   constructor(private readonly restart: () => void) {}
 
   /** Chamar a cada mudança de `connectionState`. */
   update(state: string): void {
+    if (state === 'connected' || state === 'closed') this.broken = false;
+    else if (state === 'disconnected' || state === 'failed') this.broken = true;
     if (state === 'connected') {
       this.cancel();
       this.failures = 0;
@@ -36,6 +40,18 @@ export class IceRecovery {
     } else if (state === 'closed') {
       this.stop();
     }
+  }
+
+  /**
+   * Há motivo para tentar de novo (a internet ou o servidor voltaram): se a conexão está caída, reinicia o ICE já e zera a
+   * conta, mesmo que as tentativas tivessem acabado. Devolve `false` se não havia o que reviver.
+   */
+  revive(): boolean {
+    if (!this.broken) return false;
+    this.cancel();
+    this.failures = 0;
+    this.restart();
+    return true;
   }
 
   /** A conexão foi encerrada: nada mais a tentar. */

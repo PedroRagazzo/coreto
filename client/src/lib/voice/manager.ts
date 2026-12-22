@@ -173,7 +173,20 @@ export class VoiceManager {
     // Quem chega liga para quem já estava: adicionar o microfone dispara a primeira oferta.
     for (const peerId of data.peers) this.addLocalAudio(this.createPeer(peerId));
     this.quality.start();
+    window.addEventListener('online', this.onOnline);
   }
+
+  /**
+   * O computador voltou a ter rede (Wi-Fi religado, cabo de volta): tenta de novo as conexões caídas, inclusive as que já
+   * tinham desistido, e o servidor de mídia, se a chamada usa um e não está nele.
+   */
+  private readonly onOnline = (): void => {
+    for (const peer of this.peers.values()) peer.recovery.revive();
+    if (this.sfuAvailable && !this.sfuSession) {
+      this.sfuRecovery.reset();
+      this.sfuRecovery.start();
+    }
+  };
 
   leave(): void {
     if (!this.localStream) return;
@@ -214,12 +227,13 @@ export class VoiceManager {
     for (const { to, signal } of queued) if (this.peers.has(to)) this.signal(to, signal);
     // Quem chegou nesse meio-tempo liga para nós (o servidor entrega os sinais guardados); as conexões que não se
     // recuperaram sozinhas refazem o caminho agora.
-    for (const peer of this.peers.values()) if (peer.pc.connectionState !== 'connected') peer.pc.restartIce();
+    for (const peer of this.peers.values()) if (peer.pc.connectionState !== 'connected' && !peer.recovery.revive()) peer.pc.restartIce();
     return true;
   }
 
   /** Encerra tudo localmente sem avisar o servidor (ele já encerrou ou caiu). */
   teardown(): void {
+    window.removeEventListener('online', this.onOnline);
     this.stopScreen();
     this.stopCamera();
     for (const peerId of [...this.peers.keys()]) this.closePeer(peerId);
