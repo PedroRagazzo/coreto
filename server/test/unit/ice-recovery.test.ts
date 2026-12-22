@@ -98,4 +98,27 @@ describe('IceRecovery', () => {
     vi.advanceTimersByTime(60_000);
     expect(restart).toHaveBeenCalledTimes(1);
   });
+
+  it('depois de desistir, revive quando a internet volta, e volta a ter todas as tentativas', () => {
+    const { restart, recovery } = make();
+    for (let i = 0; i <= RETRY_DELAYS_MS.length; i++) {
+      recovery.update('failed');
+      vi.runAllTimers();
+    }
+    restart.mockClear();
+    expect(recovery.revive()).toBe(true);
+    expect(restart).toHaveBeenCalledTimes(1);
+    recovery.update('failed');
+    expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it('não revive uma conexão que está boa', () => {
+    const { restart, recovery } = make();
+    expect(recovery.revive()).toBe(false);
+    recovery.update('disconnected');
+    recovery.update('connected');
+    expect(recovery.revive()).toBe(false);
+    vi.runAllTimers();
+    expect(restart).not.toHaveBeenCalled();
+  });
 });
