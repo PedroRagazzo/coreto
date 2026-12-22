@@ -595,6 +595,7 @@ export class VoiceManager {
     const changed = screen.adapt.observe({
       sending: stats.viewers > 0,
       limitedByBandwidth: stats.limit === 'bandwidth',
+      limitedByCpu: stats.limit === 'cpu',
       lossPercent: stats.lossPercent,
       availableKbps: stats.availableKbps,
     });
