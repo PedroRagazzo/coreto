@@ -1,6 +1,7 @@
 // Os números do painel de estatísticas da transmissão (e da resolução adaptável), lidos do WebRTC.
 
 import { encoderKindOf } from '@shared/h264';
+import { LossMeter } from '@shared/loss-meter';
 import type { Id } from '@shared/models';
 import { networkPath, worstPath, type NetworkPath } from '@shared/network-path';
 import { viewerBitrate } from '@shared/stream-quality';
@@ -86,6 +87,9 @@ export class StreamStatsReader {
     return { kbps: Math.max(0, ((bytes - before.bytes) * 8) / 1000 / seconds), fps: Math.max(0, (frames - before.frames) / seconds) };
   }
 
+  /** A perda recente de cada caminho (os contadores do WebRTC são desde o começo). */
+  private readonly loss = new LossMeter();
+
   /** Janelas de leituras de um contador que só cresce, para saber quanto ele subiu nos últimos segundos. */
   private readonly counterWindows = new Map<string, { at: number; value: number }[]>();
 
@@ -121,7 +125,7 @@ export class StreamStatsReader {
       height: Number(inbound['frameHeight'] ?? 0),
       fps,
       kbps,
-      lossPercent: received + lost > 0 ? (lost / (received + lost)) * 100 : 0,
+      lossPercent: this.loss.percent(`in:${userId}:${String(inbound['ssrc'] ?? '')}`, lost, received + lost, performance.now()),
       rttMs: currentRoundTrip(all),
       codec: codecName(report, inbound['codecId']),
       limit: null,
@@ -214,7 +218,7 @@ export class StreamStatsReader {
         if (remote) {
           const sent = Number(outbound['packetsSent'] ?? 0);
           const lost = Number(remote['packetsLost'] ?? 0);
-          if (sent > 0) loss = Math.max(loss, (Math.max(0, lost) / sent) * 100);
+          loss = Math.max(loss, this.loss.percent(`${key}:${String(outbound['ssrc'] ?? '')}`, lost, sent, performance.now()));
           const round = Number(remote['roundTripTime'] ?? NaN);
           if (Number.isFinite(round)) rtt = Math.max(rtt ?? 0, round * 1000);
         }
