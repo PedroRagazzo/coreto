@@ -78,13 +78,3 @@ export interface HardwareSupport {
   fps60: boolean | null;
   fps30: boolean | null;
 }
-
-/**
- * Quantos quadros por segundo pedir ao começar. Com a placa de vídeo escolhida, 60; mas se ela só codifica esse tamanho a
- * 30 (o 2K no Chromium: a 60 o navegador cai para o processador), 30, para a placa de fato codificar. Com o processador
- * escolhido, ou sem resposta da sonda, 60.
- */
-export function launchFrameRate(encoder: 'h264' | 'vp8', support: HardwareSupport | undefined): 30 | 60 {
-  if (encoder !== 'h264' || !support) return 60;
-  return support.fps60 === false && support.fps30 === true ? 30 : 60;
-}

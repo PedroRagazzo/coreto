@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { type HardwareSupport, launchFrameRate } from '@shared/h264';
+import type { HardwareSupport } from '@shared/h264';
 import { desktop } from '../lib/desktop';
 import { nativeScreenSize, probeHardwareH264, widthFor } from '../lib/encoder';
 import { supportsH264, type ScreenShareOptions } from '../lib/voice';
@@ -61,7 +61,7 @@ export function ScreenShareDialog({ onClose }: { onClose: () => void }) {
   const [audio, setAudio] = useState(() => loadScreenOptions().audio);
   const [resolution, setResolution] = useState<LaunchResolution>(loadLaunchResolution);
   const [encoder, setEncoder] = useState<ScreenShareOptions['codec']>(loadLaunchEncoder);
-  // Os quadros que a pessoa escolheu; `null` enquanto ela não mexeu: aí o Coreto decide (30 quando a placa só codifica a 30).
+  // Os quadros que a pessoa escolheu; `null` enquanto ela não mexeu: aí vale o padrão (`bestScreenQuality`).
   const [pickedFrameRate, setPickedFrameRate] = useState<LaunchFrameRate | null>(loadLaunchFrameRate);
   // O que o navegador diz da placa de vídeo nessa resolução (`undefined` = ainda conferindo).
   const [support, setSupport] = useState<HardwareSupport | undefined>(undefined);
@@ -83,7 +83,7 @@ export function ScreenShareDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const frameRate: LaunchFrameRate = pickedFrameRate ?? launchFrameRate(encoder, support);
+  const frameRate: LaunchFrameRate = pickedFrameRate ?? bestScreenQuality().frameRate;
   const resolutionInfo = LAUNCH_RESOLUTIONS.find((r) => r.value === resolution);
   const sizeLabel = resolution === null ? 'o tamanho da sua tela' : `o ${resolutionInfo?.label ?? `${resolution}p`}`;
 
@@ -125,7 +125,7 @@ export function ScreenShareDialog({ onClose }: { onClose: () => void }) {
             options={LAUNCH_FRAME_RATES.map((fps) => ({ key: String(fps), label: `${fps} fps`, selected: frameRate === fps }))}
             onSelect={(key) => setPickedFrameRate(Number(key) as LaunchFrameRate)}
           />
-          <p className="mt-1.5 text-xs text-faint">60 fps para jogos e vídeos; 15 fps deixa texto e código mais nítidos com menos internet.</p>
+          <p className="mt-1.5 text-xs text-faint">60 fps para jogos, se o computador e a internet derem conta; 15 fps deixa texto e código mais nítidos com menos internet.</p>
         </fieldset>
 
         <fieldset className="mt-4">

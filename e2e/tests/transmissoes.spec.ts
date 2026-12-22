@@ -115,7 +115,7 @@ test.describe('qualidade para jogos', () => {
     await expect(dialog.getByRole('radio', { name: /^Original/ })).toBeVisible();
     await expect(dialog.getByText('recomendado', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('radio', { name: '1080p' })).toBeChecked();
-    await expect(dialog.getByRole('radio', { name: '60 fps' })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: '30 fps' })).toBeChecked();
     // Quem codifica: a placa de vídeo de início, onde o navegador sabe usá-la.
     await expect(dialog.getByRole('radio', { name: 'Placa de vídeo' })).toBeChecked();
     // Sem placa de vídeo que codifique (a resposta do teste é fixa), o diálogo diz que vai usar o processador.
@@ -127,13 +127,13 @@ test.describe('qualidade para jogos', () => {
     await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
     await expect(ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video')).toBeVisible();
 
-    // Quem transmite vê o teto pedido ao codificador (1080p a 60 fps, dividido pelo upload de 20 Mbps).
+    // Quem transmite vê o teto pedido ao codificador (1080p a 30 fps, dividido pelo upload de 20 Mbps).
     await bruno.page.getByRole('region', { name: 'Sua tela' }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
     const stats = bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' });
     await expect(stats).toContainText(/teto \d/, { timeout: 15_000 });
     // E quantos quadros a captura entrega, ao lado do pedido: separa o limite do jogo do limite do codificador.
     // Com o tamanho da captura na frente: é ele que mostra se a imagem foi reduzida depois de capturada.
-    await expect(stats).toContainText(/captura \d+×\d+ · \d+ fps \(pedido: 60\)/, { timeout: 15_000 });
+    await expect(stats).toContainText(/captura \d+×\d+ · \d+ fps \(pedido: 30\)/, { timeout: 15_000 });
 
     // Com a transmissão no ar só se troca a tela: não há mais engrenagem de configurações.
     await expect(bruno.page.getByRole('button', { name: 'Trocar a janela ou tela transmitida' }).first()).toBeVisible();
@@ -160,13 +160,13 @@ test.describe('escolha da resolução antes de transmitir', () => {
     await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
     await expect(ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video')).toBeVisible();
 
-    // As estatísticas mostram o teto de bitrate do 2K (maior que o do 1080p, de 6,8 Mb/s). O valor depende do caminho (9,0 pela malha;
+    // As estatísticas mostram o teto de bitrate do 2K (maior que o do 1080p, de 4,5 Mb/s a 30 fps). O valor depende do caminho (9,0 pela malha;
     // pelo servidor de mídia, que reparte o upload com as camadas extras, é outro), então o que vale é passar do teto do 1080p.
     await bruno.page.getByRole('region', { name: 'Sua tela' }).getByRole('button', { name: 'Estatísticas da transmissão' }).click();
     const panel = bruno.page.getByRole('status', { name: 'Estatísticas da transmissão' });
     await expect
       .poll(async () => Number(/teto (\d+(?:,\d+)?) Mb\/s/.exec((await panel.textContent()) ?? '')?.[1]?.replace(',', '.') ?? 0), { timeout: 15_000 })
-      .toBeGreaterThan(6.8);
+      .toBeGreaterThan(4.5);
 
     // Parar e começar de novo: a escolha anterior já vem marcada.
     await bruno.page.getByRole('button', { name: 'Parar de transmitir' }).first().click();
@@ -248,12 +248,12 @@ test.describe('quem codifica a transmissão', () => {
     await bruno.page.getByRole('button', { name: 'Tela', exact: true }).click();
     const dialog = bruno.page.getByRole('dialog', { name: 'Compartilhar tela' });
     const hint = dialog.getByTestId('encoder-hint');
-    // 1080p: a placa codifica a 60.
-    await expect(hint).toContainText('a 60 quadros por segundo', { timeout: 10_000 });
+    // 1080p: a placa codifica, nos 30 fps do padrão e nos 60 de quem escolhe (sem marcar o rádio, para o padrão valer no 2K).
+    await expect(hint).toContainText('A placa de vídeo codifica nesta resolução:', { timeout: 10_000 });
     // 2K: só a 30.
     await dialog.getByText('2K', { exact: true }).click();
     await expect(hint).toContainText('só codifica o 2K a 30 quadros por segundo', { timeout: 10_000 });
-    // E, como a pessoa não mexeu nos quadros, o Coreto já marca 30 fps.
+    // Como a pessoa não mexeu nos quadros, segue nos 30 fps do padrão.
     await expect(dialog.getByRole('radio', { name: '30 fps' })).toBeChecked();
     await dialog.getByRole('button', { name: 'Escolher tela' }).click();
     await expect(bruno.page.getByRole('region', { name: 'Sua tela' })).toBeVisible();

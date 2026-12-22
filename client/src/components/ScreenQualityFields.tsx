@@ -59,13 +59,13 @@ export function saveLaunchFrameRate(fps: LaunchFrameRate | null): void {
 }
 
 /**
- * Com esta qualidade toda transmissão começa, na resolução escolhida: 60 fps (o diálogo troca pelo que a pessoa escolher),
+ * Com esta qualidade toda transmissão começa, na resolução escolhida: 30 fps (o diálogo troca pelo que a pessoa escolher),
  * Fluidez e, onde o navegador sabe, a placa de vídeo codificando. 20 Mbps de upload: o servidor de mídia usa o teto cheio e,
  * na malha P2P, quem tem pouca internet não é sufocado.
  */
 export const bestScreenQuality = (height: LaunchResolution = 1080, codec: ScreenShareOptions['codec'] = 'h264'): ScreenQuality => ({
   height,
-  frameRate: 60,
+  frameRate: 30,
   priority: 'smooth',
   uploadMbps: 20,
   codec: codec === 'h264' && supportsH264() ? 'h264' : 'vp8',

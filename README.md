@@ -946,9 +946,9 @@ transmite codifica uma vez por espectador. Para a imagem não ficar borrada quan
   qualidade (seu computador ou sua internet).
 - **Qualidade ao começar**: o diálogo de compartilhar tem a **resolução** (**720p, 1080p (padrão), 2K ou Original**,
   esta marcada como recomendada: a imagem sai do tamanho da tela, sem reduzir; `LAUNCH_RESOLUTIONS`), os **quadros por
-  segundo** (15, 30 ou 60) e **quem codifica** (**Placa de vídeo** = H.264, padrão onde o navegador suporta, ou
+  segundo** (15, 30, o padrão, ou 60) e **quem codifica** (**Placa de vídeo** = H.264, padrão onde o navegador suporta, ou
   **Processador** = VP8; `ENCODERS`), mais o som. A última escolha fica lembrada no navegador (os quadros só se lembram
-  quando a pessoa os escolhe; senão o Coreto decide, ver abaixo). O resto sai no melhor
+  quando a pessoa os escolhe; senão vale o padrão, ver abaixo). O resto sai no melhor
   (`bestScreenQuality(altura, codificador)`: Fluidez e 20 Mbps de upload). Para a "Original", a sonda da placa de vídeo
   usa o tamanho real da tela (`nativeScreenSize`).
   A placa de vídeo é de fato usada assim: (1) antes de começar, `probeHardwareH264` (`client/src/lib/encoder.ts`) pergunta
@@ -956,9 +956,8 @@ transmite codifica uma vez por espectador. Para a imagem não ficar borrada quan
   naquela resolução, a 60 e a 30 fps, e o diálogo diz o resultado. Não se usa `mediaCapabilities.encodingInfo`
   (`powerEfficient` dá "não" mesmo com a placa codificando) nem `encoderImplementation` (só aparece com uma captura ativa).
   Medido no Electron 44 com uma RTX: a placa vai até 1080p a 60 fps e, em 2K, só a 30; a 60 o Chromium usa o processador.
-  Por isso, enquanto a pessoa não escolhe os quadros, o 2K com a placa de vídeo começa a **30 fps**
-  (`launchFrameRate` em `shared/src/h264.ts`) e o diálogo diz isso; se ela escolher 60, o diálogo avisa que a placa não
-  codifica isso; (2) pelo servidor de mídia a publicação pede H.264 e
+  A transmissão começa a **30 fps** (gasta menos do computador e da internet; 60 é escolha de quem
+  transmite), e, se ela escolher 60 numa resolução que a placa só codifica a 30, o diálogo avisa; (2) pelo servidor de mídia a publicação pede H.264 e
   põe os perfis da placa na frente (`preferHardwareH264`); na malha P2P o mesmo vale pela ordem dos codecs do
   transceiver (`codecOrderFor`); (3) com a transmissão no ar, se o navegador mesmo assim codificar no processador,
   as estatísticas avisam (`gpu-not-used`). A captura pede largura e altura juntas, numa
