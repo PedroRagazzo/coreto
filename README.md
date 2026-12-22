@@ -90,6 +90,20 @@ Assim ninguém precisa copiar o segredo. A VPS precisa aceitar a porta 3490 (UDP
 TURN exigindo autenticação). O coturn recusa retransmitir para endereços internos (10.x, 172.16–31.x, 192.168.x,
 127.x), para ninguém usar o TURN para alcançar a rede interna da VPS.
 
+**TURN da Cloudflare (opcional).** Se o servidor fica longe de quem conversa (um servidor na Europa para pessoas no
+Brasil), quem cai na retransmissão fala com atraso alto. No painel da Cloudflare, em **Realtime → TURN**, crie uma chave
+e defina no app:
+
+```
+CLOUDFLARE_TURN_KEY_ID=<id da chave>
+CLOUDFLARE_TURN_API_TOKEN=<token da chave>
+```
+
+A retransmissão passa a ser a da Cloudflare, no datacenter mais perto de cada pessoa, e o coturn fica como reserva para
+quando ela não entregar a credencial. Vale para a voz, a câmera e o que mais for retransmitido. A voz segue cifrada de
+ponta a ponta entre os navegadores. A cobrança é por tráfego, com uma franquia mensal: confira os preços e o seu consumo
+no painel. Quando funciona, o log do servidor mostra `[turn] retransmissão pela Cloudflare ligada.`
+
 ### Servidor de mídia (SFU) para transmissões de tela
 
 Na malha P2P, quem transmite a tela envia uma cópia do vídeo para cada espectador; com 3 ou mais, o upload se

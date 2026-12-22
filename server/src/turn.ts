@@ -11,6 +11,13 @@
 //   TURN_SECRET_FILE     ou um arquivo com o segredo (ex.: volume gerado pelo coturn de deploy/coturn)
 //   TURN_TTL_SECONDS     validade das credenciais (padrão: 1 dia)
 //   ICE_TRANSPORT_POLICY "relay" força tudo pelo TURN (para testar o TURN)
+//
+// TURN da Cloudflare (opcional): quem cai na retransmissão usa o datacenter mais perto em vez do servidor do Coreto, o que
+// reduz o atraso quando o servidor fica longe de quem conversa. Com ele, o coturn acima vira a reserva, usada enquanto não
+// houver credencial da Cloudflare. A cobrança é por tráfego retransmitido, com uma franquia mensal.
+//
+//   CLOUDFLARE_TURN_KEY_ID     o id da chave TURN (painel da Cloudflare, Realtime → TURN)
+//   CLOUDFLARE_TURN_API_TOKEN  o token dela (só o servidor o usa; nunca vai para o navegador)
 
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -26,7 +33,7 @@ export interface IceConfig {
 }
 
 /** Lê a configuração das variáveis de ambiente; falha cedo se estiverem malformadas. */
-export function iceConfigFromEnv(env: NodeJS.ProcessEnv = process.env): IceConfig {
+export function iceConfigFromEnv(env: NodeJS.ProcessEnv = process.env, request: typeof fetch = fetch): IceConfig {
   const fixed = env.ICE_SERVERS ? (JSON.parse(env.ICE_SERVERS) as IceServer[]) : DEFAULT_ICE_SERVERS;
   if (!Array.isArray(fixed)) throw new Error('ICE_SERVERS precisa ser uma lista JSON.');
 
@@ -40,20 +47,75 @@ export function iceConfigFromEnv(env: NodeJS.ProcessEnv = process.env): IceConfi
   const ttl = Number(env.TURN_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);
   if (!Number.isFinite(ttl) || ttl <= 0) throw new Error('TURN_TTL_SECONDS precisa ser um número positivo.');
 
+  const keyId = env.CLOUDFLARE_TURN_KEY_ID?.trim();
+  const apiToken = env.CLOUDFLARE_TURN_API_TOKEN?.trim();
+  if (Boolean(keyId) !== Boolean(apiToken)) throw new Error('Defina CLOUDFLARE_TURN_KEY_ID e CLOUDFLARE_TURN_API_TOKEN juntos.');
+  const cloudflare = keyId && apiToken ? cloudflareTurn(keyId, apiToken, request) : null;
+
   const transportPolicy = env.ICE_TRANSPORT_POLICY === 'relay' ? 'relay' : 'all';
-  if (transportPolicy === 'relay' && turnUrls.length === 0 && !fixed.some(isTurn)) {
+  if (transportPolicy === 'relay' && !cloudflare && turnUrls.length === 0 && !fixed.some(isTurn)) {
     throw new Error('ICE_TRANSPORT_POLICY=relay sem nenhum servidor TURN configurado.');
   }
 
   return {
     transportPolicy,
     iceServers(userId, now = Date.now()) {
+      // Só a Cloudflare quando há credencial: com os dois na lista, o navegador poderia escolher o coturn, mais longe.
+      const nearby = cloudflare?.(now);
+      if (nearby) return [...fixed, nearby];
       const key = secret?.();
       // Sem segredo ainda (o coturn não gerou o arquivo): a chamada segue só com STUN.
       if (turnUrls.length === 0 || !key) return fixed;
       return [...fixed, { urls: turnUrls, ...turnCredentials(key, userId, Math.floor(now / 1000) + ttl) }];
     },
   };
+}
+
+const CLOUDFLARE_TTL_SECONDS = 24 * 60 * 60;
+const CLOUDFLARE_RETRY_MS = 60_000;
+/** UDP, TCP e TLS na 443 bastam; endereços demais atrasam a conexão, e a porta 53 os navegadores bloqueiam. */
+const CLOUDFLARE_URL = /^turn:[^?]+:3478\?|^turns:[^?]+:443\?/;
+
+/**
+ * A credencial da Cloudflare, pedida ao subir e renovada na metade da validade, sempre em segundo plano: quem entra na
+ * chamada não espera por ela. A mesma serve a todos. `null` enquanto não há uma válida.
+ */
+function cloudflareTurn(keyId: string, apiToken: string, request: typeof fetch): (now: number) => IceServer | null {
+  let cached: { server: IceServer; expiresAt: number } | null = null;
+  let renewAt = 0;
+  let renewing = false;
+
+  async function renew(now: number): Promise<void> {
+    renewing = true;
+    try {
+      const res = await request(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: CLOUDFLARE_TTL_SECONDS }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) throw new Error(`a Cloudflare respondeu ${res.status}`);
+      const body = (await res.json()) as { iceServers?: IceServer[] };
+      const turn = body.iceServers?.find(isTurn);
+      const urls = [turn?.urls ?? []].flat().filter((url) => CLOUDFLARE_URL.test(url));
+      if (!turn?.username || !turn.credential || urls.length === 0) throw new Error('resposta da Cloudflare sem servidor TURN');
+      if (!cached) console.log('[turn] retransmissão pela Cloudflare ligada.');
+      cached = { server: { urls, username: turn.username, credential: turn.credential }, expiresAt: now + CLOUDFLARE_TTL_SECONDS * 1000 };
+      renewAt = now + (CLOUDFLARE_TTL_SECONDS * 1000) / 2;
+    } catch (err) {
+      renewAt = now + CLOUDFLARE_RETRY_MS;
+      console.warn('[turn] sem credencial da Cloudflare; tentando de novo em 1 minuto.', (err as Error).message);
+    } finally {
+      renewing = false;
+    }
+  }
+
+  const current = (now: number) => {
+    if (!renewing && now >= renewAt) void renew(now);
+    return cached && now < cached.expiresAt ? cached.server : null;
+  };
+  current(Date.now());
+  return current;
 }
 
 /**
