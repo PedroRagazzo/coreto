@@ -4,6 +4,7 @@
 //
 // Mensagens recebidas: { enabled: boolean, threshold: number }  (limite em RMS linear, 0 a 1)
 // Mensagens enviadas:  { level: number, open: boolean }          (RMS do período, 0 a 1; porta aberta?)
+//                       só com `processorOptions.report`: na chamada ninguém lê o nível, só no medidor das configurações.
 
 const HOLD_SECONDS = 0.25; // fica aberta um pouco depois da última palavra, para não cortar o fim da frase
 const ATTACK_SECONDS = 0.004;
@@ -11,8 +12,9 @@ const RELEASE_SECONDS = 0.04;
 const REPORT_SECONDS = 0.05;
 
 class MicGate extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    this.report = options?.processorOptions?.report !== false;
     this.enabled = false;
     this.threshold = 0;
     this.open = true;
@@ -58,6 +60,7 @@ class MicGate extends AudioWorkletProcessor {
       output[i] = input[i] * this.gain;
     }
 
+    if (!this.report) return true;
     this.sinceReport += input.length;
     if (this.sinceReport >= REPORT_SECONDS * sampleRate) {
       this.port.postMessage({ level: this.peak, open: this.open });

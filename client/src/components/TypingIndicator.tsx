@@ -3,22 +3,22 @@ import { useEffect, useState } from 'react';
 import { useRealtime } from '../state/realtime';
 import { displayNameOf } from '../state/selectors';
 
-/** Re-renderiza periodicamente para que avisos expirados sumam sozinhos. */
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
+/** Redesenha quando o próximo aviso expirar, para ele sumir sozinho; sem ninguém digitando, nenhum temporizador. */
+function useRedrawAt(at: number | null): void {
+  const [, setExpired] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
-  return now;
+    if (at === null) return;
+    const timer = setTimeout(() => setExpired((n) => n + 1), Math.max(0, at - Date.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [at]);
 }
 
 export function TypingIndicator({ channelId }: { channelId: Id }) {
   const { state } = useRealtime();
-  const now = useNow(1_000);
-  const typists = Object.entries(state.typing[channelId] ?? {})
-    .filter(([userId, until]) => until > now && userId !== state.me?.id)
-    .map(([userId]) => displayNameOf(state.snapshot, state.users, userId));
+  const now = Date.now();
+  const active = Object.entries(state.typing[channelId] ?? {}).filter(([userId, until]) => until > now && userId !== state.me?.id);
+  useRedrawAt(active.length > 0 ? Math.min(...active.map(([, until]) => until)) : null);
+  const typists = active.map(([userId]) => displayNameOf(state.snapshot, state.users, userId));
 
   let text = '';
   if (typists.length === 1) text = `${typists[0]} está digitando…`;

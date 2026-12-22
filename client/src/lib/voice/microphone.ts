@@ -44,6 +44,7 @@ export class MicPipeline {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
+        processorOptions: { report: Boolean(onLevel) },
       });
       gate.port.onmessage = (event: MessageEvent<{ level: number; open: boolean }>) =>
         onLevel?.({ db: linearToDb(event.data.level), open: event.data.open });
