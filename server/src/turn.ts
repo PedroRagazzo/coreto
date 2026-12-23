@@ -13,8 +13,8 @@
 //   ICE_TRANSPORT_POLICY "relay" força tudo pelo TURN (para testar o TURN)
 //
 // TURN da Cloudflare (opcional): quem cai na retransmissão usa o datacenter mais perto em vez do servidor do Coreto, o que
-// reduz o atraso quando o servidor fica longe de quem conversa. Com ele, o coturn acima vira a reserva, usada enquanto não
-// houver credencial da Cloudflare. A cobrança é por tráfego retransmitido, com uma franquia mensal.
+// reduz o atraso quando o servidor fica longe de quem conversa. Com ele, o coturn acima vira a reserva: usada enquanto não
+// houver credencial da Cloudflare, e pela conexão que não se firmar com ela. A cobrança é por tráfego retransmitido, com uma franquia mensal.
 //
 //   CLOUDFLARE_TURN_KEY_ID     o id da chave TURN (painel da Cloudflare, Realtime → TURN)
 //   CLOUDFLARE_TURN_API_TOKEN  o token dela (só o servidor o usa; nunca vai para o navegador)
@@ -29,6 +29,8 @@ const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 
 export interface IceConfig {
   iceServers(userId: Id, now?: number): IceServer[];
+  /** O coturn, quando a principal é a Cloudflare: o navegador troca para ele se a conexão não se firmar. */
+  fallbackIceServers(userId: Id, now?: number): IceServer[] | undefined;
   transportPolicy: 'all' | 'relay';
 }
 
@@ -57,16 +59,23 @@ export function iceConfigFromEnv(env: NodeJS.ProcessEnv = process.env, request: 
     throw new Error('ICE_TRANSPORT_POLICY=relay sem nenhum servidor TURN configurado.');
   }
 
+  const coturn = (userId: Id, now: number): IceServer | null => {
+    const key = secret?.();
+    // Sem segredo ainda (o coturn não gerou o arquivo): a chamada segue só com STUN.
+    if (turnUrls.length === 0 || !key) return null;
+    return { urls: turnUrls, ...turnCredentials(key, userId, Math.floor(now / 1000) + ttl) };
+  };
+  const withRelay = (relay: IceServer | null) => (relay ? [...fixed, relay] : fixed);
+
   return {
     transportPolicy,
     iceServers(userId, now = Date.now()) {
       // Só a Cloudflare quando há credencial: com os dois na lista, o navegador poderia escolher o coturn, mais longe.
-      const nearby = cloudflare?.(now);
-      if (nearby) return [...fixed, nearby];
-      const key = secret?.();
-      // Sem segredo ainda (o coturn não gerou o arquivo): a chamada segue só com STUN.
-      if (turnUrls.length === 0 || !key) return fixed;
-      return [...fixed, { urls: turnUrls, ...turnCredentials(key, userId, Math.floor(now / 1000) + ttl) }];
+      return withRelay(cloudflare?.(now) ?? coturn(userId, now));
+    },
+    fallbackIceServers(userId, now = Date.now()) {
+      const own = cloudflare?.(now) ? coturn(userId, now) : null;
+      return own ? withRelay(own) : undefined;
     },
   };
 }

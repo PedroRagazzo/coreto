@@ -148,6 +148,14 @@ describe('TURN da Cloudflare', () => {
     }
   });
 
+  it('o coturn vai à parte, como reserva, só enquanto a Cloudflare é a principal', async () => {
+    const config = iceConfigFromEnv(ENV, vi.fn(() => ok(answer())));
+    expect(config.fallbackIceServers('ana')).toBeUndefined();
+    await settle();
+    expect(urls(config.fallbackIceServers('ana')!)).toContain('turn:coturn:3490');
+    expect(iceConfigFromEnv({ TURN_URLS: 'turn:coturn:3490', TURN_SECRET: 's' }).fallbackIceServers('ana')).toBeUndefined();
+  });
+
   it('credencial vencida não é entregue', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

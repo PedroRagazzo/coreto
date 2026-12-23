@@ -131,6 +131,12 @@ export function VoiceVideoSettings() {
           checked={prefs.levelVoices}
           onChange={(v) => setVoice({ levelVoices: v })}
         />
+        <Toggle
+          label="Usar sempre a retransmissão"
+          description="Para quem tem ping alto mesmo com a internet boa: a chamada passa por um servidor no meio em vez de ir direto. Pode melhorar ou piorar; compare o ping antes e depois. Vale a partir da próxima vez que você entrar na chamada."
+          checked={prefs.relayOnly}
+          onChange={(v) => setVoice({ relayOnly: v })}
+        />
       </SettingsGroup>
 
       <SettingsGroup title="Vídeo">

@@ -99,8 +99,8 @@ CLOUDFLARE_TURN_KEY_ID=<id da chave>
 CLOUDFLARE_TURN_API_TOKEN=<token da chave>
 ```
 
-A retransmissão passa a ser a da Cloudflare, no datacenter mais perto de cada pessoa, e o coturn fica como reserva para
-quando ela não entregar a credencial. Vale para a voz, a câmera e o que mais for retransmitido. A voz segue cifrada de
+A retransmissão passa a ser a da Cloudflare, no datacenter mais perto de cada pessoa, e o coturn fica como reserva: usado
+quando ela não entrega a credencial, e pela conexão que não se firma com ela em 15 segundos ou volta a falhar. Vale para a voz, a câmera e o que mais for retransmitido. A voz segue cifrada de
 ponta a ponta entre os navegadores. A cobrança é por tráfego, com uma franquia mensal: confira os preços e o seu consumo
 no painel. Quando funciona, o log do servidor mostra `[turn] retransmissão pela Cloudflare ligada.`
 

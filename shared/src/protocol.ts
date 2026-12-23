@@ -168,6 +168,8 @@ export interface VoiceJoinResult {
   /** Quem já estava na sala; quem entra inicia a negociação com cada um. */
   peers: Id[];
   iceServers: IceServer[];
+  /** A retransmissão de reserva, para a conexão que não se firma com a principal. */
+  fallbackIceServers?: IceServer[];
   /** `relay` força o áudio a passar pelo TURN (útil para testar o TURN). */
   iceTransportPolicy: 'all' | 'relay';
   /** O servidor tem um servidor de mídia (SFU) para as transmissões de tela; sem ele, a tela vai pela malha P2P. */

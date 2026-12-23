@@ -9,6 +9,7 @@
 // cada conexão, os dois lados anunciam os ids deles (sinal `media`), e é assim
 // que quem recebe sabe qual vídeo é a câmera e qual é a tela.
 
+import { peerIceConfig } from '@shared/ice-config';
 import { IceRecovery } from '@shared/ice-recovery';
 import type { Id } from '@shared/models';
 import type { ConnectionQuality } from '@shared/connection-quality';
@@ -65,6 +66,7 @@ export class VoiceManager {
   private playback: AudioContext | null = null;
   private prefs: VoicePrefs = DEFAULT_SETTINGS.voice;
   private iceServers: IceServer[] = [];
+  private fallbackIceServers: IceServer[] | undefined;
   private iceTransportPolicy: RTCIceTransportPolicy = 'all';
   private readonly peers = new Map<Id, Peer>();
   private deafened = false;
@@ -164,6 +166,7 @@ export class VoiceManager {
     this.cameraCarrier = new MediaStream();
     this.screenCarrier = new MediaStream();
     this.iceServers = data.iceServers;
+    this.fallbackIceServers = data.fallbackIceServers;
     this.iceTransportPolicy = data.iceTransportPolicy;
     this.sfuAvailable = data.sfu;
     this.selfId = selfId;
@@ -218,6 +221,7 @@ export class VoiceManager {
     if (!this.held || !this.localStream || !res?.ok) return false;
     const { peers, iceServers, iceTransportPolicy, sfu } = res.data;
     this.iceServers = iceServers;
+    this.fallbackIceServers = res.data.fallbackIceServers;
     this.iceTransportPolicy = iceTransportPolicy;
     this.sfuAvailable = sfu;
     // Quem saiu da chamada nesse meio-tempo: os avisos de saída se perderam.
@@ -686,11 +690,31 @@ export class VoiceManager {
 
   // ── Conexões ───────────────────────────────────────────────────────────────
 
+  private peerConfig(failures = 0): RTCConfiguration {
+    return peerIceConfig({
+      servers: this.iceServers,
+      fallback: this.fallbackIceServers,
+      policy: this.iceTransportPolicy,
+      relayOnly: this.prefs.relayOnly,
+      failures,
+    });
+  }
+
+  /** Refaz o caminho até alguém, com os servidores que valem agora (a reserva, se a principal já falhou). */
+  private restartPeer(pc: RTCPeerConnection, failures = 0): void {
+    try {
+      pc.setConfiguration(this.peerConfig(failures));
+    } catch (err) {
+      console.warn('[voz] setConfiguration', err);
+    }
+    pc.restartIce();
+  }
+
   private createPeer(peerId: Id): Peer {
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers, iceTransportPolicy: this.iceTransportPolicy });
+    const pc = new RTCPeerConnection(this.peerConfig());
     const peer: Peer = {
       pc,
-      recovery: new IceRecovery(() => pc.restartIce()),
+      recovery: new IceRecovery((failures) => this.restartPeer(pc, failures)),
       // Regra fixa e igual dos dois lados: o menor id cede numa colisão.
       polite: (this.selfId ?? '') < peerId,
       makingOffer: false,
@@ -705,6 +729,7 @@ export class VoiceManager {
       screenCodec: null,
     };
     this.peers.set(peerId, peer);
+    if (this.fallbackIceServers) peer.recovery.watch();
     // Antes de qualquer oferta: o outro lado precisa saber qual vídeo é qual.
     this.signal(peerId, { kind: 'media', camera: this.cameraCarrier.id, screen: this.screenCarrier.id });
 
