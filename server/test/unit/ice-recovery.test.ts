@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DISCONNECTED_GRACE_MS, IceRecovery, RETRY_DELAYS_MS } from '../../../shared/src/ice-recovery.js';
+import { CONNECT_TIMEOUT_MS, DISCONNECTED_GRACE_MS, IceRecovery, RETRY_DELAYS_MS } from '../../../shared/src/ice-recovery.js';
 
 describe('IceRecovery', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -110,6 +110,44 @@ describe('IceRecovery', () => {
     expect(restart).toHaveBeenCalledTimes(1);
     recovery.update('failed');
     expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it('diz quantas falhas seguidas houve, e zera ao reviver', () => {
+    const { restart, recovery } = make();
+    recovery.update('failed');
+    recovery.update('failed');
+    vi.runAllTimers();
+    expect(restart.mock.calls).toEqual([[1], [2]]);
+    recovery.revive();
+    expect(restart).toHaveBeenLastCalledWith(0);
+  });
+
+  it('conexão que não se firma no prazo passa direto para a reserva, uma vez', () => {
+    const { restart, recovery } = make();
+    recovery.watch();
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
+    expect(restart).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(restart.mock.calls).toEqual([[2]]);
+  });
+
+  it('o prazo é desarmado quando conecta ou encerra', () => {
+    const { restart, recovery } = make();
+    recovery.watch();
+    recovery.update('connected');
+    recovery.watch();
+    recovery.stop();
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('com reserva, se a tentativa depois de um "failed" não der em nada, passa para ela', () => {
+    const { restart, recovery } = make();
+    recovery.watch();
+    recovery.update('connected');
+    recovery.update('failed');
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS);
+    expect(restart.mock.calls).toEqual([[1], [2]]);
   });
 
   it('não revive uma conexão que está boa', () => {

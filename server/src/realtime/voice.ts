@@ -161,7 +161,7 @@ export function registerVoice(
     broadcastRoster(io, store, channel.spaceId, channel.id);
     ack({
       ok: true,
-      data: { peers, iceServers: ice.iceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !hidden && Boolean(sfu?.ready()) },
+      data: { peers, iceServers: ice.iceServers(userId), fallbackIceServers: ice.fallbackIceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !hidden && Boolean(sfu?.ready()) },
     });
     const session = store.voice.get(userId);
     if (session && !hidden) for (const observer of store.voiceObservers) observer.sessionStarted?.(session);
@@ -202,7 +202,7 @@ export function registerVoice(
     const peers = session.hidden ? [] : store.voiceIn(session.channelId).filter((s) => s.userId !== userId).map((s) => s.userId);
     ack({
       ok: true,
-      data: { peers, iceServers: ice.iceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !session.hidden && Boolean(sfu?.ready()) },
+      data: { peers, iceServers: ice.iceServers(userId), fallbackIceServers: ice.fallbackIceServers(userId), iceTransportPolicy: ice.transportPolicy, sfu: !session.hidden && Boolean(sfu?.ready()) },
     });
     for (const { from, signal } of pending) socket.emit('voice:signal', { from, signal });
     broadcastRoster(io, store, session.spaceId, session.channelId);

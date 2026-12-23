@@ -36,6 +36,8 @@ export interface VoicePrefs {
   autoGainControl: boolean;
   /** Iguala o volume das vozes que você ouve (a de quem fala baixo sobe, a de quem fala alto desce), só no seu lado. */
   levelVoices: boolean;
+  /** Sempre passar pela retransmissão, para quem tem rota ruim na conexão direta. */
+  relayOnly: boolean;
   /** Assistir às transmissões na versão leve (metade do tamanho), quando há, para quem tem internet fraca. */
   lightStreams: boolean;
   /** Ligado: o microfone fica sempre aberto. Desligado: só passa o que está acima de `inputSensitivity`. */
@@ -111,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
     aiNoiseSuppression: true,
     autoGainControl: true,
     levelVoices: true,
+    relayOnly: false,
     lightStreams: false,
     autoSensitivity: true,
     inputSensitivity: -50,
@@ -209,6 +212,7 @@ export function loadSettings(): Settings {
       aiNoiseSuppression: bool(v.aiNoiseSuppression, d.voice.aiNoiseSuppression),
       autoGainControl: bool(v.autoGainControl, d.voice.autoGainControl),
       levelVoices: bool(v.levelVoices, d.voice.levelVoices),
+      relayOnly: bool(v.relayOnly, d.voice.relayOnly),
       lightStreams: bool(v.lightStreams, d.voice.lightStreams),
       autoSensitivity: bool(v.autoSensitivity, d.voice.autoSensitivity),
       inputSensitivity: Math.round(

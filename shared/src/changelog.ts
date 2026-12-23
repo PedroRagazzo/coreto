@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-22-4',
+    title: 'Ping alto na chamada?',
+    items: [
+      {
+        title: 'Usar sempre a retransmissão',
+        text: 'Em Configurações, Voz e vídeo, ligue, saia e entre de novo na chamada e compare o ping. Para algumas internets o caminho pelo meio é melhor que o direto.',
+      },
+    ],
+  },
+  {
     id: '2026-12-22-3',
     title: 'Atalhos no mouse',
     items: [
