@@ -298,6 +298,13 @@ model SoundClip {
   @@index([spaceId, createdAt])
 }
 
+/// O que o bot de música tocava e a fila, para retomar depois de um reinício (server/src/store/music.ts). No máximo uma linha.
+model MusicSnapshot {
+  id      Int      @id @default(1)
+  data    Json
+  savedAt DateTime
+}
+
 model Reaction {
   messageId String
   message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)

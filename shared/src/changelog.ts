@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-24-3',
+    title: 'A música volta depois de uma atualização',
+    items: [
+      {
+        title: 'Fila guardada',
+        text: 'Quando o Coreto se atualiza no meio de uma música, o bot volta sozinho para a sala e continua de onde parou, com a mesma fila.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-2',
     title: 'Atualizações incomodam menos a chamada',
     items: [

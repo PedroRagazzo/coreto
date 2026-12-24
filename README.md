@@ -1076,6 +1076,11 @@ numa sala por vez. Sem ninguém na sala por 1 minuto, ou com a fila vazia por 2 
 Na lista da sala ele aparece com o que está tocando embaixo do nome, e o botão direito nele ajusta o volume só para você,
 como com qualquer pessoa.
 
+**Reinício do servidor.** Numa atualização a música não se perde: o que toca, o ponto e a fila ficam na tabela `MusicSnapshot`
+(uma linha só), gravada a cada mudança, a cada 10 s e ao desligar. Quando a primeira pessoa volta para a mesma sala, em até 5
+minutos, o robô entra e continua de onde parou, com o mesmo volume e a mesma repetição. `/stop` e a saída por sala vazia
+apagam o que estava guardado. Uma música sem duração conhecida recomeça do início.
+
 **Como funciona.** A chamada é ponto a ponto, então o robô é um participante de verdade: o servidor mantém uma conexão
 WebRTC (`@roamhq/wrtc`) com cada pessoa da sala, negociada pelos mesmos sinais e pela mesma regra de colisão do navegador
 (`server/src/music/bot-voice.ts`). O áudio sai do `yt-dlp` pelo `ffmpeg` (PCM de 48 kHz, estéreo) e um relógio de 10 ms

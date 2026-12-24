@@ -231,10 +231,10 @@ export async function startServer(
     io,
     port: (httpServer.address() as AddressInfo).port,
     // io.close() também fecha o servidor HTTP.
-    close: () => {
+    close: async () => {
       if (music) {
         store.voiceObservers.delete(music);
-        music.shutdown();
+        await music.shutdown();
       }
       return io.close();
     },

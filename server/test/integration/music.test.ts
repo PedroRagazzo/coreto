@@ -39,7 +39,8 @@ describe.skipIf(!hasTestDatabase)('bot de música', () => {
   afterEach(async () => {
     for (const human of humans.splice(0)) human.close();
     // Um teste que falha no meio não pode deixar o bot tocando para o seguinte.
-    bot?.shutdown();
+    await bot?.shutdown();
+    await server.db.musicSnapshot.deleteMany();
     await server.disconnectAll();
   });
 
@@ -243,6 +244,63 @@ describe.skipIf(!hasTestDatabase)('bot de música', () => {
     await ana.send('/shrug');
     expect(await quiet).toBe('calado');
   }, 15_000);
+
+  it('depois de um reinício do servidor, retoma a música do ponto em que estava, com a fila, quando alguém volta para a sala', async () => {
+    const ana = await person('Ana');
+    await ana.say('/play um');
+    await ana.say('/play dois');
+    await ana.say('/play tres');
+    await ana.say('/volume 40');
+    await ana.say('/repeat fila');
+    await until(() => ana.human.stats().frames > 150);
+    source.starts.length = 0;
+    const { token } = ana.client;
+
+    await server.restart();
+    const back = await server.connectWithToken(token);
+    // Entrar em outra sala não traz a música para lá.
+    const snapshot = await joinDemoSpace(back);
+    const other = snapshot.channels.find((c) => c.kind === 'voice' && c.id !== ana.voice)!;
+    ok(await back.socket.emitWithAck('voice:join', { channelId: other.id }));
+    await wait(1500);
+    expect(source.starts).toEqual([]);
+
+    const human = makeHuman(wrtc, { selfId: back.user.id, botId: ana.botId }, (signal) => back.socket.emit('voice:signal', { to: ana.botId, signal }));
+    humans.push(human);
+    back.socket.on('voice:signal', ({ from, signal }) => {
+      if (from === ana.botId) human.receive(signal);
+    });
+    const resumed = nextEvent(back.socket, 'music:state', (state) => state?.current?.title === 'um');
+    ok(await back.socket.emitWithAck('voice:join', { channelId: ana.voice }));
+    expect(await resumed).toMatchObject({ volume: 40, repeat: 'all', paused: false, queue: [{ title: 'dois' }, { title: 'tres' }] });
+    expect(source.starts).toHaveLength(1);
+    expect(source.starts[0]).toMatchObject({ title: 'um' });
+    expect(source.starts[0]!.startSeconds).toBeGreaterThanOrEqual(1);
+    await until(() => human.stats().frames > 30);
+  }, 30_000);
+
+  it('o que foi parado de propósito, ou guardado há muito tempo, não volta depois de um reinício', async () => {
+    const ana = await person('Ana');
+    await ana.say('/play um');
+    await ana.say('/stop');
+    await server.restart();
+    source.starts.length = 0;
+    let back = await server.connectWithToken(ana.client.token);
+    ok(await back.socket.emitWithAck('voice:join', { channelId: ana.voice }));
+    await wait(1500);
+    expect(source.starts).toEqual([]);
+
+    const bruno = await person('Bruno');
+    await bruno.say('/play dois');
+    await server.restart();
+    source.starts.length = 0;
+    const { count } = await server.db.musicSnapshot.updateMany({ data: { savedAt: new Date(Date.now() - 10 * 60_000) } });
+    expect(count).toBe(1);
+    back = await server.connectWithToken(ana.client.token);
+    ok(await back.socket.emitWithAck('voice:join', { channelId: ana.voice }));
+    await wait(1500);
+    expect(source.starts).toEqual([]);
+  }, 30_000);
 
   it('repete a música e a fila, e a repetição acaba quando a música falha', async () => {
     const ana = await person('Ana');

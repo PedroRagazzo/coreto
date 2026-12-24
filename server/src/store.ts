@@ -42,6 +42,7 @@ import { MentionStore } from './store/mentions.js';
 import { MessageStore } from './store/messages.js';
 import { PollStore } from './store/polls.js';
 import { ReactionStore } from './store/reactions.js';
+import { MusicSnapshotStore } from './store/music.js';
 import { SoundStore } from './store/sounds.js';
 import { UnreadStore } from './store/unread.js';
 
@@ -124,6 +125,7 @@ export class Store {
   readonly polls: PollStore;
   readonly reactions: ReactionStore;
   readonly sounds: SoundStore;
+  readonly music: MusicSnapshotStore;
   readonly attachments: AttachmentStore;
   readonly mentions: MentionStore;
   readonly unread: UnreadStore;
@@ -136,6 +138,7 @@ export class Store {
     this.polls = new PollStore(db);
     this.reactions = new ReactionStore(db);
     this.sounds = new SoundStore(db);
+    this.music = new MusicSnapshotStore(db);
     this.attachments = new AttachmentStore(db);
     this.mentions = new MentionStore(db, this.channels);
     this.unread = new UnreadStore(db, this);

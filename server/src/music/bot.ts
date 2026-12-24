@@ -19,6 +19,7 @@ import { rooms, type IO } from '../realtime/types.js';
 import { bumpUnread } from '../realtime/unread.js';
 import { broadcastRoster, endVoiceSession } from '../realtime/voice.js';
 import type { Store, VoiceObserver, VoiceSession } from '../store.js';
+import type { MusicSnapshot } from '../store/music.js';
 import type { IceConfig } from '../turn.js';
 import { BotVoice, type Wrtc } from './bot-voice.js';
 import { HELP_TEXT, parseCommand, parseRepeatMode, parseSeekTarget, type MusicCommand } from './commands.js';
@@ -39,6 +40,12 @@ const BUFFER_LOW_MS = 1500;
 const TICK_MS = 250;
 /** Sem ninguém na sala, o bot espera um pouco (quem caiu pode voltar) e sai. */
 const EMPTY_ROOM_LEAVE_MS = 60_000;
+/** De quanto em quanto tempo o ponto da música é guardado (as mudanças na fila são guardadas na hora). */
+const SAVE_EVERY_MS = 10_000;
+/** Depois de um reinício, a música guardada há mais tempo que isto não volta. */
+const RESTORE_WINDOW_MS = 5 * 60_000;
+/** Quem acabou de entrar ainda está montando a chamada; o bot espera um instante antes de ligar. */
+const RESTORE_DELAY_MS = 1_000;
 const QUEUE_LINES = 10;
 const MAX_VOLUME = 150;
 
@@ -78,6 +85,8 @@ interface Room {
   notice: string | null;
   emptySince: number | null;
   idleSince: number | null;
+  /** Quando o estado foi guardado pela última vez. */
+  savedAt: number;
   timer: ReturnType<typeof setInterval>;
 }
 
@@ -109,6 +118,10 @@ export class MusicBot implements VoiceObserver {
   private room: Room | null = null;
   /** Um comando de cada vez: dois "/play" juntos não podem se atropelar. */
   private commands: Promise<void> = Promise.resolve();
+  /** As gravações do estado, uma de cada vez, para a última valer. */
+  private saves: Promise<void> = Promise.resolve();
+  /** Até quando vale retomar o que tocava antes de o servidor reiniciar; 0 depois que o bot já entrou numa sala. */
+  private restoreUntil = Date.now() + RESTORE_WINDOW_MS;
 
   constructor(private readonly deps: MusicBotDeps) {}
 
@@ -175,6 +188,9 @@ export class MusicBot implements VoiceObserver {
 
   sessionStarted(session: VoiceSession): void {
     const room = this.room;
+    if (!room && session.socketId !== BOT_SOCKET_ID && Date.now() < this.restoreUntil) {
+      this.enqueue(() => this.restore(session.channelId)).catch((err: unknown) => console.error('[música] retomar', err));
+    }
     if (!room || session.socketId === BOT_SOCKET_ID || session.channelId !== room.channelId) return;
     // Quem entra na sala com o bot já vê o que está tocando.
     this.deps.io.to(session.socketId).emit('music:state', this.state(room));
@@ -187,9 +203,13 @@ export class MusicBot implements VoiceObserver {
     if (this.humans(room) === 0) room.emptySince = Date.now();
   }
 
-  /** Encerra tudo (o servidor está desligando). */
-  shutdown(): void {
-    if (this.room) this.leave(this.room);
+  /** Encerra tudo (o servidor está desligando), guardando o que tocava para retomar quando ele voltar. */
+  async shutdown(): Promise<void> {
+    if (this.room) {
+      this.save(this.room);
+      this.leave(this.room, { forget: false });
+    }
+    await this.saves;
   }
 
   private enqueue(job: () => Promise<void>): Promise<void> {
@@ -339,7 +359,7 @@ export class MusicBot implements VoiceObserver {
     // Quem pediu pode ter saído da sala enquanto a busca rodava.
     const still = store.voice.get(authorId);
     if (!still || still.channelId !== author.channelId) return;
-    const room = this.room ?? (await this.join(author, channel));
+    const room = this.room ?? (await this.join(author.channelId, channel));
     if (!room) return reply('Não consegui entrar na chamada.', true);
     if (channel) room.textChannel = channel;
 
@@ -400,15 +420,73 @@ export class MusicBot implements VoiceObserver {
   /** Manda o estado a quem está na sala. */
   private publish(room: Room): void {
     if (this.room !== room) return;
+    this.save(room);
     this.deps.io.to(rooms.voice(room.channelId)).emit('music:state', this.state(room));
+  }
+
+  // ── Retomar depois de um reinício ──────────────────────────────────────────
+
+  /** Guarda o que toca e a fila (ou esquece, se não há nada). Não espera: a música não pode depender do banco. */
+  private save(room: Room): void {
+    room.savedAt = Date.now();
+    const { now } = room;
+    const queue = room.queue.upcoming();
+    this.write(
+      now || queue.length > 0
+        ? {
+            channelId: room.channelId,
+            textChannelId: room.textChannel?.id ?? null,
+            current: now && { track: now.track, positionMs: now.startMs + room.pacer.playedMs },
+            queue: [...queue],
+            paused: room.paused,
+            volume: room.volume,
+            repeat: room.repeat,
+          }
+        : null,
+    );
+  }
+
+  private write(snapshot: MusicSnapshot | null): void {
+    const { music } = this.deps.store;
+    this.saves = this.saves
+      .then(() => (snapshot ? music.save(snapshot) : music.clear()))
+      .catch((err: unknown) => console.error('[música] não consegui guardar a fila', err));
+  }
+
+  /** Alguém voltou para a sala onde o bot tocava antes de o servidor reiniciar: continua de onde parou. */
+  private async restore(channelId: Id): Promise<void> {
+    if (this.room || Date.now() >= this.restoreUntil) return;
+    const saved = await this.deps.store.music.load();
+    if (!saved || saved.snapshot.channelId !== channelId || Date.now() - saved.savedAt.getTime() > RESTORE_WINDOW_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, RESTORE_DELAY_MS));
+    // Saiu nesse instante: fica para o próximo que entrar.
+    if (this.humansIn(channelId) === 0) return;
+
+    const { current, queue, paused, volume, repeat, textChannelId } = saved.snapshot;
+    const textChannel = textChannelId ? (this.deps.store.channels.get(textChannelId) ?? null) : null;
+    const room = await this.join(channelId, textChannel);
+    if (!room) return;
+    room.paused = paused;
+    room.volume = volume;
+    room.repeat = repeat;
+    for (const track of queue) room.queue.requeue(track);
+    if (!current) return this.playNext(room, 'ended');
+    const { track } = current;
+    // Sem saber a duração não dá para ir a um ponto: recomeça a música.
+    const at = track.durationSeconds === null ? 0 : Math.floor(current.positionMs / 1000);
+    if (track.durationSeconds === null || at < track.durationSeconds - 1) return this.startTrack(room, track, at);
+    // Parou no finzinho: conta como acabada.
+    if (repeat === 'one') return this.startTrack(room, track, 0);
+    if (repeat === 'all') room.queue.requeue(track);
+    return this.playNext(room, 'ended');
   }
 
   // ── Sala de voz ────────────────────────────────────────────────────────────
 
-  /** Entra no canal de voz de quem pediu e liga para quem já está lá. */
-  private async join(author: VoiceSession, channel: Channel | null): Promise<Room | null> {
+  /** Entra no canal de voz e liga para quem já está lá. */
+  private async join(channelId: Id, channel: Channel | null): Promise<Room | null> {
     const { io, store, ice, wrtc, userId } = this.deps;
-    const voiceChannel = store.channels.get(author.channelId);
+    const voiceChannel = store.channels.get(channelId);
     if (!voiceChannel) return null;
     await joinPublicSpaces(io, store, userId);
 
@@ -456,9 +534,11 @@ export class MusicBot implements VoiceObserver {
       notice: null,
       emptySince: null,
       idleSince: null,
+      savedAt: Date.now(),
       timer: setInterval(() => this.tick(), TICK_MS),
     };
     this.room = room;
+    this.restoreUntil = 0;
 
     const present = store.voiceIn(voiceChannel.id).map((s) => s.userId);
     store.voice.set(userId, session);
@@ -467,8 +547,9 @@ export class MusicBot implements VoiceObserver {
     return room;
   }
 
-  private leave(room: Room): void {
+  private leave(room: Room, { forget = true }: { forget?: boolean } = {}): void {
     if (this.room !== room) return;
+    if (forget) this.write(null);
     this.deps.io.to(rooms.voice(room.channelId)).emit('music:state', null);
     this.room = null;
     clearInterval(room.timer);
@@ -482,7 +563,11 @@ export class MusicBot implements VoiceObserver {
   }
 
   private humans(room: Room): number {
-    return this.deps.store.voiceIn(room.channelId).filter((s) => s.socketId !== BOT_SOCKET_ID).length;
+    return this.humansIn(room.channelId);
+  }
+
+  private humansIn(channelId: Id): number {
+    return this.deps.store.voiceIn(channelId).filter((s) => s.socketId !== BOT_SOCKET_ID).length;
   }
 
   private channelName(channelId: Id): string {
@@ -500,6 +585,7 @@ export class MusicBot implements VoiceObserver {
         now.throttled = false;
         now.handle.pcm.resume();
       }
+      if (Date.now() - room.savedAt > SAVE_EVERY_MS) this.save(room);
     } else if (room.idleSince !== null && Date.now() - room.idleSince > this.deps.config.idleSeconds * 1000) {
       room.idleSince = null;
       const goodbye = room.textChannel ? this.say(room.textChannel, 'Fila vazia, saindo da chamada. Use `/play` para me chamar de novo.') : Promise.resolve();
