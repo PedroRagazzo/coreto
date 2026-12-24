@@ -54,7 +54,7 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
   const notifyMessage = (message: Message) => {
     const s = stateRef.current;
     const prefs = notificationPrefsRef.current;
-    if (!prefs.enabled || !s.me || s.me.status === 'dnd' || isWindowActive()) return;
+    if (!prefs.enabled || !s.me || s.me.status === 'dnd' || isWindowActive() || prefs.mutedChannels.includes(message.channelId)) return;
     const direct = s.directs[message.channelId];
     const channel = direct ? null : s.snapshot?.channels.find((c) => c.id === message.channelId);
     if (!direct && !channel) return;
@@ -77,7 +77,7 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
   const notifyMentionElsewhere = (mention: MentionCount) => {
     const s = stateRef.current;
     const prefs = notificationPrefsRef.current;
-    if (!prefs.enabled || !s.me || s.me.status === 'dnd' || isWindowActive()) return;
+    if (!prefs.enabled || !s.me || s.me.status === 'dnd' || isWindowActive() || prefs.mutedChannels.includes(mention.channelId)) return;
     if (mention.spaceId === s.activeSpaceId || mention.count <= (s.mentions[mention.channelId]?.count ?? 0)) return;
     const space = s.spaces.find((sp) => sp.id === mention.spaceId);
     showToast({ title: space?.name ?? 'Coreto', body: 'Você foi mencionado', tag: mention.channelId }, () => {

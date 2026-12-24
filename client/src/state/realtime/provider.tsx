@@ -73,7 +73,7 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
   notificationPrefsRef.current = settings.notifications;
 
   useReadTracking(state, ctx);
-  useUnreadTitle(state);
+  useUnreadTitle(state, settings.notifications.mutedChannels);
   useVoiceSync(state, ctx, settings.voice, identity);
 
   const value = useMemo(() => ({ state, actions }), [state, actions]);

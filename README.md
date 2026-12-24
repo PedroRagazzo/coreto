@@ -579,6 +579,9 @@ quem escreveu, o texto, "Fixada por ..." e o botão **Desafixar**, e clicar nele
   de desktop a partir da 0.6.0, também traz a janela de volta da bandeja ou da barra de tarefas (`focusWindow`). Em Configurações → Notificações dá para desligar ou esconder o texto. No app de desktop as
   notificações já vêm liberadas; no navegador é preciso permitir uma vez. Menções em outro espaço, cujas mensagens o
   site não recebe, geram um aviso genérico ("Você foi mencionado").
+- **Silenciar canal.** O sino no alto do canal o silencia: ele não notifica mais (nem menções), não fica em negrito e não
+  conta no título da janela nem no indicador do espaço. O contador vermelho de menções continua. A escolha é de cada aparelho
+  (`notifications.mutedChannels`, em `client/src/lib/settings.ts`).
 
 ## Pré-visualização de links
 
@@ -877,6 +880,11 @@ assistir, o que também os coloca na chamada se ainda não estiverem nela. A tra
 quantas pessoas estão assistindo (e quem, ao passar o mouse), volume do som da tela e tela cheia. Quem transmite vê uma
 prévia sem som e o contador "N assistindo" na barra de voz. Parar pelo botão do Coreto, pelo aviso do navegador ou
 saindo da chamada mostra "A transmissão terminou" para quem assistia.
+
+**Janelinha flutuante.** Quem assiste pode soltar o vídeo numa janelinha por cima dos outros programas (picture-in-picture do
+navegador, `useFloatingVideo` em `StreamStage.tsx`; vale também no app de desktop). Uma por vez; fecha sozinha quando a
+transmissão acaba ou deixa de ser assistida. O som continua no Coreto, com o volume de lá. Onde o navegador não tem a função, o
+botão não aparece. Por cima de um jogo em tela cheia exclusiva, o Windows pode não mostrá-la.
 
 **Várias transmissões ao mesmo tempo.** Dá para assistir a até 4 (`MAX_WATCHED_STREAMS`) de uma vez: cada clique num nome abre mais uma no painel, e `watching` na lista da sala é uma lista. Com mais de uma aberta, uma fica **em destaque** (grande, com o som) e as outras viram miniaturas ao lado; o botão de ampliar numa miniatura troca quem é a grande, e o seletor do topo muda para a **grade**, com todas do mesmo tamanho. Cada tela tem seu próprio botão de tela cheia e de fechar (`stream:unwatch` com `userId` para só a escolhida). Só a que está em destaque toca som, e o ícone de alto-falante de cada uma liga ou desliga o dela. As telas ficam sempre no mesmo lugar do documento e só mudam de posição na grade (CSS), então trocar o destaque não reinicia os vídeos.
 

@@ -38,4 +38,72 @@ test.describe('canais', () => {
     await expect(page.getByTitle(/Anexar arquivo \(fica 20 dias no servidor\)/)).toBeVisible();
     await ana.context.close();
   });
+
+  test('canal silenciado não avisa nem fica como não lido, mas mostra as menções; reativado, volta ao normal', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bia = await openPerson(browser, 'Bia');
+    const { page } = ana;
+    const spaceName = uniqueName('Silêncio');
+
+    // Um espaço só deste teste, com dois canais: as mensagens dos outros testes não entram na conta.
+    await page.getByRole('button', { name: 'Criar um espaço' }).click();
+    await page.getByLabel('Nome do espaço').fill(spaceName);
+    await page.getByRole('button', { name: 'Criar espaço' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(spaceName);
+    await page.getByRole('button', { name: 'Criar canal', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').first().fill('barulho');
+    await dialog.getByRole('button', { name: 'Criar canal' }).click();
+    const nav = page.getByRole('navigation', { name: 'Canais' });
+    await nav.getByRole('button', { name: /^barulho/ }).first().click();
+
+    await page.getByRole('button', { name: 'Silenciar canal' }).click();
+    await expect(page.getByRole('button', { name: 'Reativar avisos do canal' })).toBeVisible();
+    // A escolha fica guardada no aparelho.
+    await page.reload();
+    await page.getByRole('navigation', { name: 'Espaços' }).getByRole('button', { name: spaceName }).click();
+    await nav.getByRole('button', { name: /^geral/ }).first().click();
+    await expect(nav.getByRole('button', { name: 'barulho (silenciado)' })).toBeVisible();
+
+    // Daqui em diante, o Coreto da Ana está fora de vista, e cada notificação fica anotada.
+    await page.evaluate(() => {
+      const shown: string[] = [];
+      (window as unknown as { __toasts: string[] }).__toasts = shown;
+      const Fake = function (_title: string, options: { body: string }) {
+        shown.push(options.body);
+      } as unknown as typeof Notification;
+      Object.defineProperty(Fake, 'permission', { value: 'granted' });
+      window.Notification = Fake;
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event('blur'));
+    });
+    const toasts = () => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts);
+
+    await bia.page.getByRole('navigation', { name: 'Espaços' }).getByRole('button', { name: spaceName }).click();
+    await bia.page.getByRole('navigation', { name: 'Canais' }).getByRole('button', { name: /^barulho/ }).first().click();
+    const box = bia.page.getByRole('textbox', { name: 'Mensagem para #barulho' });
+    const mention = async (text: string) => {
+      await box.fill(`@${ana.name} ${text}`);
+      await box.press('Enter');
+    };
+
+    await box.fill('mensagem comum');
+    await box.press('Enter');
+    await mention('primeira');
+    // A menção chegou (então a comum, de antes, também), sem notificação nem contagem de não lidas.
+    await expect(nav.getByRole('button', { name: 'barulho (silenciado, 1 menção)' })).toBeVisible();
+    await expect(page).toHaveTitle('Coreto');
+    expect(await toasts()).toEqual([]);
+
+    // Reativado (o canal aberto conta as menções como vistas), volta a avisar.
+    await nav.getByRole('button', { name: /^barulho/ }).first().click();
+    await page.getByRole('button', { name: 'Reativar avisos do canal' }).click();
+    await nav.getByRole('button', { name: /^geral/ }).first().click();
+    await mention('segunda');
+    await expect.poll(toasts).toHaveLength(1);
+    expect((await toasts())[0]).toContain('segunda');
+    await expect(nav.getByRole('button', { name: /^barulho \(1 menção, \d+ mensagens não lidas\)$/ })).toBeVisible();
+    await expect(page).toHaveTitle(/^\(\d+\) Coreto$/);
+    await Promise.all([ana, bia].map((p) => p.context.close()));
+  });
 });

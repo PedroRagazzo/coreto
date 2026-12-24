@@ -79,6 +79,8 @@ export interface NotificationPrefs {
   enabled: boolean;
   /** Mostra o texto da mensagem na notificação. */
   preview: boolean;
+  /** Canais silenciados (ids): não notificam nem aparecem como não lidos; o número de menções continua. */
+  mutedChannels: string[];
 }
 
 export interface Settings {
@@ -116,7 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   appearance: { messageFontSize: 15, compact: false, linkPreviews: true },
   sounds: { enabled: true, volume: 0.5 },
-  notifications: { enabled: true, preview: true },
+  notifications: { enabled: true, preview: true, mutedChannels: [] },
   keybinds: { mute: null, holdMute: null, deafen: null, stopSounds: null },
   soundKeybinds: {},
   soundVolumes: {},
@@ -128,6 +130,9 @@ const clamp = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
 const deviceId = (value: unknown) => (typeof value === 'string' && value ? value : null);
+
+const idList = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64))].slice(0, 500) : [];
 
 const MAX_KEYBIND_KEYS = 4;
 
@@ -221,7 +226,11 @@ export function loadSettings(): Settings {
       linkPreviews: bool(a.linkPreviews, d.appearance.linkPreviews),
     },
     sounds: { enabled: bool(so.enabled, d.sounds.enabled), volume: clamp(so.volume, 0, 1, d.sounds.volume) },
-    notifications: { enabled: bool(n.enabled, d.notifications.enabled), preview: bool(n.preview, d.notifications.preview) },
+    notifications: {
+      enabled: bool(n.enabled, d.notifications.enabled),
+      preview: bool(n.preview, d.notifications.preview),
+      mutedChannels: idList(n.mutedChannels),
+    },
     keybinds: {
       mute: sanitizeKeybind(k.mute),
       holdMute: sanitizeKeybind(k.holdMute),

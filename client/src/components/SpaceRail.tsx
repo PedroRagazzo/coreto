@@ -2,14 +2,16 @@ import { MessageCircle, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useRealtime } from '../state/realtime';
+import { useSettings } from '../state/settings';
 import { CreateSpaceDialog } from './CreateSpaceDialog';
 
 export function SpaceRail() {
   const { state, actions } = useRealtime();
+  const { mutedChannels } = useSettings().settings.notifications;
   const [creating, setCreating] = useState(false);
   const unreadDirects = Object.values(state.unread).reduce((sum, u) => sum + (u.spaceId === null ? u.count : 0), 0);
   // Espaços com mensagens não lidas (sem número: o que vale é saber que há algo novo lá dentro).
-  const spacesWithUnread = new Set(Object.values(state.unread).flatMap((u) => (u.spaceId && u.count > 0 ? [u.spaceId] : [])));
+  const spacesWithUnread = new Set(Object.values(state.unread).flatMap((u) => (u.spaceId && u.count > 0 && !mutedChannels.includes(u.channelId) ? [u.spaceId] : [])));
   const mentionsBySpace: Record<string, number> = {};
   for (const { spaceId, count } of Object.values(state.mentions)) {
     mentionsBySpace[spaceId] = (mentionsBySpace[spaceId] ?? 0) + count;

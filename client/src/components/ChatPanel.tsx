@@ -1,8 +1,10 @@
+import type { Id } from '@shared/models';
 import { Permission } from '@shared/permissions';
-import { Hash, Pin, Users } from 'lucide-react';
+import { Bell, BellOff, Hash, Pin, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useRealtime } from '../state/realtime';
 import { can } from '../state/selectors';
+import { useSettings } from '../state/settings';
 import { BackToNav } from './layout/mobile-nav';
 import { MemberList } from './MemberList';
 import { MessageInput } from './MessageInput';
@@ -61,6 +63,7 @@ export function ChatPanel({ showMembers, onToggleMembers }: ChatPanelProps) {
             }}
           />
         )}
+        {channel && <MuteChannelButton channelId={channel.id} />}
         {channel && (
           <button
             type="button"
@@ -131,5 +134,22 @@ export function ChatPanel({ showMembers, onToggleMembers }: ChatPanelProps) {
         )}
       </div>
     </>
+  );
+}
+
+/** O sino do canal: silenciado, ele não notifica nem aparece como não lido (só neste aparelho). */
+function MuteChannelButton({ channelId }: { channelId: Id }) {
+  const { settings, update } = useSettings();
+  const muted = settings.notifications.mutedChannels.includes(channelId);
+  const label = muted ? 'Reativar avisos do canal' : 'Silenciar canal';
+  const toggle = () =>
+    update((s) => {
+      const others = s.notifications.mutedChannels.filter((id) => id !== channelId);
+      return { ...s, notifications: { ...s.notifications, mutedChannels: muted ? others : [...others, channelId] } };
+    });
+  return (
+    <button type="button" onClick={toggle} aria-label={label} title={label} className={`rounded p-1.5 ${muted ? 'text-fg' : 'text-faint hover:text-fg'}`}>
+      {muted ? <BellOff size={20} /> : <Bell size={20} />}
+    </button>
   );
 }

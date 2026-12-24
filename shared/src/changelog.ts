@@ -22,6 +22,26 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-24-5',
+    title: 'Transmissão em janelinha',
+    items: [
+      {
+        title: 'Assista enquanto usa outro programa',
+        text: 'Passe o mouse na transmissão e clique em "Janelinha flutuante", ao lado da tela cheia. Ela fica por cima dos outros programas, e dá para arrastar e mudar o tamanho.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-24-4',
+    title: 'Silencie um canal',
+    items: [
+      {
+        title: 'O sino no alto do canal',
+        text: 'Clique no sino para parar os avisos daquele canal. Se alguém mencionar você, o número vermelho continua aparecendo. Vale só no aparelho em que você silenciou.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-3',
     title: 'A música volta depois de uma atualização',
     items: [

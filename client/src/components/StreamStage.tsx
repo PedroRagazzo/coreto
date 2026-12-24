@@ -11,12 +11,13 @@ import {
   Monitor,
   MonitorOff,
   PanelRight,
+  PictureInPicture2,
   Replace,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { MAX_STREAM_VOLUME, useBoostedAudio } from '../lib/useBoostedAudio';
 import { useElementSize } from '../lib/useElementSize';
 import { BackToNav } from './layout/mobile-nav';
@@ -233,6 +234,8 @@ function StreamTile({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
+  const { floating, toggleFloating } = useFloatingVideo(videoRef, live && Boolean(stream));
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement === boxRef.current) void document.exitFullscreen();
     else void boxRef.current?.requestFullscreen();
@@ -258,6 +261,20 @@ function StreamTile({
       className="rounded p-1 text-white hover:bg-white/10"
     >
       {silent ? <VolumeX size={18} /> : <Volume2 size={18} />}
+    </button>
+  );
+
+  // A própria prévia não precisa flutuar: a tela transmitida já está na sua frente.
+  const floatingButton = !isMe && toggleFloating && (
+    <button
+      type="button"
+      onClick={toggleFloating}
+      aria-pressed={floating}
+      aria-label={floating ? 'Fechar a janelinha flutuante' : 'Janelinha flutuante'}
+      title={floating ? 'Fechar a janelinha' : 'Janelinha flutuante (fica por cima dos outros programas)'}
+      className="rounded p-1.5 text-white hover:bg-white/10"
+    >
+      <PictureInPicture2 size={small ? 16 : 18} />
     </button>
   );
 
@@ -329,6 +346,10 @@ function StreamTile({
           autoPlay
           playsInline
           muted
+          // Fechar a janelinha pelo X pausa o vídeo; ao vivo não existe pausa.
+          onPause={(e) => {
+            if (live && stream && e.currentTarget.isConnected) e.currentTarget.play().catch(() => {});
+          }}
           aria-label={name}
           onResize={(e) => setSize({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
           className={`h-full w-full object-contain ${live && stream ? '' : 'hidden'}`}
@@ -369,6 +390,7 @@ function StreamTile({
               >
                 <Maximize2 size={16} />
               </button>
+              {floatingButton}
               <button
                 type="button"
                 onClick={toggleFullscreen}
@@ -438,32 +460,66 @@ function StreamTile({
                   </select>
                 </label>
               )}
-              {variant === 'cell' && (
+              <div className="ml-auto flex items-center gap-1">
+                {variant === 'cell' && (
+                  <button
+                    type="button"
+                    onClick={expand}
+                    aria-label={`Ampliar ${name}`}
+                    title="Ampliar (as outras ficam pequenas)"
+                    className="rounded p-1.5 text-white hover:bg-white/10"
+                  >
+                    <Maximize2 size={18} />
+                  </button>
+                )}
+                {floatingButton}
                 <button
                   type="button"
-                  onClick={expand}
-                  aria-label={`Ampliar ${name}`}
-                  title="Ampliar (as outras ficam pequenas)"
-                  className="ml-auto rounded p-1.5 text-white hover:bg-white/10"
+                  onClick={toggleFullscreen}
+                  aria-label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  title={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  className="rounded p-1.5 text-white hover:bg-white/10"
                 >
-                  <Maximize2 size={18} />
+                  {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                aria-label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-                title={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-                className={`${variant === 'cell' ? '' : 'ml-auto'} rounded p-1.5 text-white hover:bg-white/10`}
-              >
-                {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-              </button>
+              </div>
             </div>
           )
         )}
       </div>
     </section>
   );
+}
+
+/**
+ * O vídeo numa janelinha que fica por cima dos outros programas (o "picture-in-picture" do navegador; o app de desktop
+ * também tem). Há uma só por vez: abrir outra troca. `toggleFloating` é nulo onde o navegador não oferece.
+ */
+function useFloatingVideo(videoRef: RefObject<HTMLVideoElement | null>, playing: boolean) {
+  const [floating, setFloating] = useState(false);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onEnter = () => setFloating(true);
+    const onLeave = () => setFloating(false);
+    video.addEventListener('enterpictureinpicture', onEnter);
+    video.addEventListener('leavepictureinpicture', onLeave);
+    return () => {
+      video.removeEventListener('enterpictureinpicture', onEnter);
+      video.removeEventListener('leavepictureinpicture', onLeave);
+    };
+  }, [videoRef]);
+  // A transmissão acabou: a janelinha não fica aberta com a última imagem.
+  useEffect(() => {
+    if (!playing && floating) void document.exitPictureInPicture().catch(() => {});
+  }, [playing, floating]);
+
+  const toggle = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    void (document.pictureInPictureElement === video ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => {});
+  };
+  return { floating, toggleFloating: document.pictureInPictureEnabled ? toggle : null };
 }
 
 /** A transmissão tem uma versão leve? Muda quando a imagem chega, ou quando passa do servidor de mídia para a malha. */

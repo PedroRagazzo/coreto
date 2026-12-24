@@ -1,9 +1,10 @@
 import type { Channel, Id, VoiceParticipant } from '@shared/models';
 import { hasPermission, Permission } from '@shared/permissions';
-import { ChevronDown, ChevronRight, Hash, HeadphoneOff, Lock, MicOff, Plus, Settings, Volume2 } from 'lucide-react';
+import { BellOff, ChevronDown, ChevronRight, Hash, HeadphoneOff, Lock, MicOff, Plus, Settings, Volume2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useConnectionQuality, useIsSpeaking, useRealtime } from '../state/realtime';
 import { can, displayNameOf, groupChannels } from '../state/selectors';
+import { useSettings } from '../state/settings';
 import { Avatar } from './Avatar';
 import { useMobileNav } from './layout/mobile-nav';
 import { LiveBadge } from './StreamStage';
@@ -160,8 +161,11 @@ function TextChannelItem({ channel, active, onEdit }: ChannelItemProps & { activ
   const { state, actions } = useRealtime();
   const { showContent } = useMobileNav();
   const mentions = state.mentions[channel.id]?.count ?? 0;
-  const unread = state.unread[channel.id]?.count ?? 0;
+  const muted = useSettings().settings.notifications.mutedChannels.includes(channel.id);
+  // Silenciado, o canal não chama a atenção pelo que é novo; só o número de menções continua.
+  const unread = muted ? 0 : (state.unread[channel.id]?.count ?? 0);
   const label = [
+    muted ? 'silenciado' : '',
     mentions ? `${mentions} ${mentions === 1 ? 'menção' : 'menções'}` : '',
     unread ? `${unread} ${unread === 1 ? 'mensagem não lida' : 'mensagens não lidas'}` : '',
   ]
@@ -183,11 +187,12 @@ function TextChannelItem({ channel, active, onEdit }: ChannelItemProps & { activ
               ? 'bg-hover text-fg'
               : mentions || unread
                 ? 'font-semibold text-fg hover:bg-hover/60'
-                : 'text-muted hover:bg-hover/60 hover:text-fg'
+                : `${muted ? 'text-faint' : 'text-muted'} hover:bg-hover/60 hover:text-fg`
           }`}
         >
           <Hash size={18} className="shrink-0 text-faint" />
           <span className="flex-1 truncate text-left">{channel.name}</span>
+          {muted && <BellOff size={14} className="shrink-0 text-faint" aria-hidden />}
           {mentions > 0 ? <CountBadge count={mentions} /> : unread > 0 && !active && <UnreadPill count={unread} />}
         </button>
       </ChannelRow>

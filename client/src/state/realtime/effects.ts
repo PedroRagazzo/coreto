@@ -35,9 +35,9 @@ export function useReadTracking(state: RealtimeState, { dispatch, stateRef, sock
   }, [openPlaceId, openPlaceUnread, windowActive, chatVisible, dispatch, socketRef]);
 }
 
-/** O título da janela (e da barra de tarefas) mostra quantas mensagens não lidas há. */
-export function useUnreadTitle(state: RealtimeState): void {
-  const totalUnread = Object.values(state.unread).reduce((sum, entry) => sum + entry.count, 0);
+/** O título da janela (e da barra de tarefas) mostra quantas mensagens não lidas há, fora as dos canais silenciados. */
+export function useUnreadTitle(state: RealtimeState, mutedChannels: string[]): void {
+  const totalUnread = Object.values(state.unread).reduce((sum, entry) => sum + (mutedChannels.includes(entry.channelId) ? 0 : entry.count), 0);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread > 99 ? '99+' : totalUnread}) Coreto` : 'Coreto';
   }, [totalUnread]);

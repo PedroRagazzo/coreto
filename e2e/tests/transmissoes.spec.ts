@@ -63,6 +63,54 @@ test.describe('transmissões de tela', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('quem assiste solta a transmissão numa janelinha, que não pausa ao fechar e some quando a transmissão acaba', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: {} });
+    // O navegador sem tela dos testes não abre a janelinha de verdade: imita só o que o navegador faz e avisa.
+    await ana.page.evaluate(() => {
+      let open: HTMLVideoElement | null = null;
+      Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => open });
+      HTMLVideoElement.prototype.requestPictureInPicture = async function (this: HTMLVideoElement) {
+        open = this;
+        this.dispatchEvent(new Event('enterpictureinpicture'));
+        return {} as PictureInPictureWindow;
+      };
+      document.exitPictureInPicture = async () => {
+        const video = open;
+        open = null;
+        video?.dispatchEvent(new Event('leavepictureinpicture'));
+      };
+    });
+    const floating = () => ana.page.evaluate(() => document.pictureInPictureElement?.getAttribute('aria-label') ?? null);
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await startScreen(bruno.page);
+    // A própria prévia não tem o botão.
+    await expect(bruno.page.getByRole('button', { name: 'Tela cheia' })).toHaveCount(1);
+    await expect(bruno.page.getByRole('button', { name: 'Janelinha flutuante' })).toHaveCount(0);
+
+    await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    const tile = ana.page.getByRole('region', { name: `Tela de ${bruno.name}` });
+    await tile.locator('video').hover();
+    await tile.getByRole('button', { name: 'Janelinha flutuante' }).click();
+    expect(await floating()).toBe(`Tela de ${bruno.name}`);
+
+    // Fechar pelo X da janelinha pausa o vídeo; no Coreto ele continua andando.
+    await ana.page.evaluate(async () => {
+      await document.exitPictureInPicture();
+      (document.querySelector('video[aria-label^="Tela de"]') as HTMLVideoElement).pause();
+    });
+    await expect.poll(() => tile.locator('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+
+    await tile.getByRole('button', { name: 'Janelinha flutuante' }).click();
+    await expect(tile.getByRole('button', { name: 'Fechar a janelinha flutuante' })).toBeVisible();
+    await bruno.page.getByRole('button', { name: 'Parar de transmitir' }).first().click();
+    await expect(ana.page.getByText('A transmissão terminou.')).toBeVisible();
+    await expect.poll(floating).toBeNull();
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
   test('numa janela em pé as transmissões empilham, e numa larga ficam lado a lado', async ({ browser }) => {
     // A pessoa do monitor em pé (1080×1920) assiste a uma transmissão e também transmite: duas telas no palco.
     const ana = await openPerson(browser, 'Ana', { viewport: { width: 1080, height: 1920 }, screen: { color: '#7a2d9e' } });
