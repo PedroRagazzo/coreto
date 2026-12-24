@@ -106,27 +106,29 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
   // A aba confere se o servidor já entrega uma versão nova do site e, se sim, recarrega sozinha. A chamada em que a pessoa
   // estava volta sozinha em seguida (ver `saveCallForReload`).
   let updateSeenAt = 0;
-  let checking = false;
-  const checkForUpdate = async () => {
-    if (checking) return;
-    checking = true;
-    try {
-      const running = runningBundle();
-      if (!running) return;
-      const live = await liveBundle();
-      if (!live || live === running) {
-        updateSeenAt = 0;
-        return;
-      }
-      if (alreadyReloadedFor(live)) return;
-      updateSeenAt ||= Date.now();
-      if (hasUnsentText() && Date.now() - updateSeenAt < DRAFT_WAIT_MS) return;
-      markReloadedFor(live);
-      window.location.reload();
-    } finally {
-      checking = false;
+  let reloading = false;
+  const runUpdateCheck = async (): Promise<boolean> => {
+    if (reloading) return true;
+    const running = runningBundle();
+    if (!running) return false;
+    const live = await liveBundle();
+    if (!live || live === running) {
+      updateSeenAt = 0;
+      return false;
     }
+    if (alreadyReloadedFor(live)) return false;
+    updateSeenAt ||= Date.now();
+    if (hasUnsentText() && Date.now() - updateSeenAt < DRAFT_WAIT_MS) return false;
+    markReloadedFor(live);
+    reloading = true;
+    window.location.reload();
+    return true;
   };
+  /** Uma conferência de cada vez. Responde se a página vai recarregar. */
+  let lastCheck: Promise<boolean> = Promise.resolve(false);
+  const checkForUpdate = () => (lastCheck = lastCheck.then(runUpdateCheck, runUpdateCheck));
+  /** Conta as vezes que a conexão abriu, para o que ficou esperando saber se já é de uma conexão passada. */
+  let sessions = 0;
   const updateTimer = setInterval(() => void checkForUpdate(), UPDATE_CHECK_MS);
   // No app de desktop: o consumo do computador, com a situação da chamada, para o Diagnóstico.
   const stopUsage = startUsageRecording(() => {
@@ -170,8 +172,11 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
     // Na primeira conexão abre o primeiro espaço; nas reconexões, reabre o atual.
     // Ao recarregar no meio de uma chamada, abre o espaço dela.
     const callSpace = resumable && spaces.some((s) => s.id === resumable?.spaceId) ? resumable.spaceId : null;
-    const target = firstSessionRef.current ? (callSpace ?? spaces[0]?.id ?? null) : stateRef.current.activeSpaceId;
+    const firstSession = firstSessionRef.current;
+    const target = firstSession ? (callSpace ?? spaces[0]?.id ?? null) : stateRef.current.activeSpaceId;
     firstSessionRef.current = false;
+    const session = ++sessions;
+    const stale = () => session !== sessions || !socket.connected;
     // Se a chamada foi mantida durante a queda, a tela dela (e a transmissão aberta) continua como estava.
     if (heldCall) actions.reopenSpace(target);
     else actions.selectSpace(target);
@@ -195,7 +200,12 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
       heldCall = null;
       const channelId = stateRef.current.myVoice.channelId;
       void (channelId ? voice.resume(channelId) : Promise.resolve(true)).then(async (resumed) => {
-        if (resumed) return;
+        // O servidor reiniciou, talvez por uma atualização: se a página vai recarregar, é ela que volta para a chamada, já na
+        // versão nova. Entrar agora seria cair duas vezes.
+        const updating = await checkForUpdate();
+        if (resumed || updating || stale()) return;
+        // Saiu da chamada (ou foi para outra) enquanto a conferência corria: não volta a ela.
+        if (stateRef.current.myVoice.channelId !== held.channelId) return;
         voice.teardown();
         dispatch({ type: 'voice:self', patch: IDLE_VOICE });
         // Espera a tela registrar que saiu da chamada: entrar de novo antes disso seria tomado como "já está nela".
@@ -203,16 +213,24 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
         rejoin(held);
       });
       forgetCall();
-      void checkForUpdate();
       return;
     }
 
-    const call = resumable;
-    resumable = null;
-    forgetCall();
-    void checkForUpdate();
-    const { myVoice } = stateRef.current;
-    if (call && Date.now() - call.droppedAt <= RESUME_CALL_MS && !myVoice.channelId && !myVoice.connecting) rejoin(call);
+    const backToCall = () => {
+      const call = resumable;
+      resumable = null;
+      forgetCall();
+      const { myVoice } = stateRef.current;
+      if (call && Date.now() - call.droppedAt <= RESUME_CALL_MS && !myVoice.channelId && !myVoice.connecting) rejoin(call);
+    };
+    // A página que acabou de abrir já veio na versão atual. Numa reconexão, confere a versão antes de voltar para a chamada; até
+    // lá ela fica em `resumable`, que o recarregamento leva junto (ver `saveCallForReload`).
+    const check = checkForUpdate();
+    if (firstSession) backToCall();
+    else
+      void check.then((updating) => {
+        if (!updating && !stale()) backToCall();
+      });
   });
   socket.on('account:masks', ({ masks }) => dispatch({ type: 'account:masks', masks }));
   // O que está na tela precisa ser buscado de novo; a chamada em andamento volta sozinha depois (ver `saveCallForReload`).
@@ -296,10 +314,12 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
     const { myVoice } = stateRef.current;
     const dropped = reason !== 'io client disconnect' && reason !== 'io server disconnect';
     if (dropped) recordDrop(reason, Boolean(myVoice.channelId));
+    // Caiu de novo antes de voltar para a chamada: a que esperava continua esperando.
+    const waiting = dropped ? resumable : null;
     resumable =
       dropped && myVoice.channelId && myVoice.spaceId
         ? { channelId: myVoice.channelId, spaceId: myVoice.spaceId, muted: myVoice.muted, deafened: myVoice.deafened, streaming: myVoice.streaming, droppedAt: Date.now() }
-        : null;
+        : waiting;
     dispatch({ type: 'connection', connection: 'disconnected' });
     // Queda de rede no meio da chamada: o servidor guarda a sessão por uns segundos (ver `VOICE_GRACE_MS`), e as conexões
     // diretas não dependem dele. Mantém a chamada à espera da volta, sem cortar o áudio nem a transmissão.

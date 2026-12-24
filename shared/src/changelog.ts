@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-24-2',
+    title: 'Atualizações incomodam menos a chamada',
+    items: [
+      {
+        title: 'Uma queda só, em vez de duas',
+        text: 'Quando o Coreto se atualizava, você caía da chamada duas vezes seguidas. Agora cai uma vez só e volta sozinho, já na versão nova. Vale a partir da próxima atualização.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24',
     title: 'O volume das vozes agora é só seu',
     items: [

@@ -916,6 +916,11 @@ entra de novo (`voice:join`). Saídas de propósito (`client namespace disconnec
 (`voice:leave`) continuam tirando a pessoa da sala na hora. A transmissão de tela, por ir pelo LiveKit, não depende do
 socket e segue no ar.
 
+**Atualização do site no meio da chamada.** Publicar uma versão reinicia o servidor (que esquece as chamadas) e também faz a
+página recarregar. Para a pessoa não cair duas vezes, ao reconectar o cliente confere primeiro se há versão nova
+(`checkForUpdate`, em `client/src/state/realtime/socket-events.ts`, até 5 s): se há, recarrega sem entrar na chamada, e quem
+entra é a página nova. Com texto escrito e não enviado, volta para a chamada na hora e só recarrega depois.
+
 **Servidor de mídia que cai de vez.** Se o LiveKit reinicia (ou a conexão com ele acaba e a reconexão do próprio cliente
 desiste, em ~30 s), `VoiceManager.sfuClosed` põe a tela na malha P2P e `shared/src/retry-loop.ts` (`RetryLoop`) tenta
 voltar com esperas de 2, 5, 10, 20, 40 e 60 s, só enquanto há tela sua no ar ou alguém assistindo: cada tentativa pede

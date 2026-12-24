@@ -4,13 +4,19 @@ import { audioBytesReceived, joinCall, openPerson, startScreen } from '../suppor
 /**
  * Guarda as conexões em tempo real da página, para derrubá-las como faz a rede. Com `forgetCalls`, o servidor responde que a
  * chamada já acabou quando a pessoa tenta retomá-la (como depois de um reinício do servidor ou de passar do prazo): ela
- * precisa entrar de novo, do jeito de sempre.
+ * precisa entrar de novo, do jeito de sempre. `sent` recebe o que a página manda, e com `server.down` ninguém se conecta.
  */
-async function watchSockets(page: Page, { forgetCalls }: { forgetCalls: boolean }): Promise<{ close(): void }[]> {
+async function watchSockets(
+  page: Page,
+  { forgetCalls, sent, server: host }: { forgetCalls: boolean; sent?: string[]; server?: { down: boolean } },
+): Promise<{ close(): void }[]> {
   const sockets: { close(): void }[] = [];
+  if (host) await page.route(/socket\.io/, (route) => (host.down ? route.abort() : route.continue()));
   await page.routeWebSocket(/socket\.io/, (ws) => {
+    if (host?.down) return void ws.close();
     const server = ws.connectToServer();
     ws.onMessage((message) => {
+      if (typeof message === 'string') sent?.push(message);
       const resume = forgetCalls && typeof message === 'string' ? /^42(\d*)\["voice:resume"/.exec(message) : null;
       if (resume) ws.send(`43${resume[1]}[{"ok":false,"error":"A chamada já acabou."}]`);
       else server.send(message);
@@ -18,6 +24,17 @@ async function watchSockets(page: Page, { forgetCalls }: { forgetCalls: boolean 
     sockets.push(ws);
   });
   return sockets;
+}
+
+/** O servidor passa a anunciar outra versão do site, respondendo com a demora de uma internet de verdade. */
+async function announceNewVersion(page: Page): Promise<void> {
+  await page.route('**/', async (route) => {
+    if (route.request().resourceType() !== 'fetch') return route.continue();
+    const real = await route.fetch();
+    const html = (await real.text()).replace(/\/assets\/index-[\w-]+\.js/, '/assets/index-versaonova.js');
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.fulfill({ response: real, body: html }).catch(() => {});
+  });
 }
 
 test.describe('chamada de voz', () => {
@@ -281,7 +298,10 @@ test.describe('chamada de voz', () => {
     await ana.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
     // Recarregou (a marca da página antiga some) e a chamada voltou.
-    await expect.poll(() => ana.page.evaluate(() => (window as unknown as { __antes?: boolean }).__antes)).toBeUndefined();
+    // No instante em que a página recarrega, a pergunta a ela falha: conta como "ainda não".
+    await expect
+      .poll(() => ana.page.evaluate(() => (window as unknown as { __antes?: boolean }).__antes ?? null).catch(() => true))
+      .toBeNull();
     await expect(ana.page.getByText('Voz conectada')).toBeVisible({ timeout: 20_000 });
 
     // Na mesma versão anunciada não recarrega de novo, mesmo com a conferência repetida.
@@ -291,6 +311,40 @@ test.describe('chamada de voz', () => {
     expect(await ana.page.evaluate(() => (window as unknown as { __depois?: boolean }).__depois)).toBe(true);
     await ana.context.close();
   });
+
+  for (const { outage, downMs } of [
+    { outage: 'rápido', downMs: 0 },
+    { outage: 'demorado (mais que o tempo que a chamada é mantida)', downMs: 17_000 },
+  ]) {
+    test(`numa atualização com reinício ${outage}, a pessoa entra de novo na chamada uma vez só, já na versão nova`, async ({ browser }) => {
+      test.setTimeout(75_000);
+      const ana = await openPerson(browser, 'Ana');
+      const sent: string[] = [];
+      const server = { down: false };
+      const sockets = await watchSockets(ana.page, { forgetCalls: true, sent, server });
+      await ana.page.reload();
+      await joinCall(ana.page);
+      await ana.page.getByRole('button', { name: 'Desativar microfone' }).click();
+      await ana.page.evaluate(() => ((window as unknown as { __antes?: boolean }).__antes = true));
+      await announceNewVersion(ana.page);
+      sent.length = 0;
+
+      server.down = downMs > 0;
+      sockets.at(-1)?.close();
+      if (downMs) await ana.page.waitForTimeout(downMs);
+      server.down = false;
+
+      // Recarregou na versão nova e voltou para a chamada, ainda mutada.
+      await expect
+        .poll(() => ana.page.evaluate(() => (window as unknown as { __antes?: boolean }).__antes ?? null).catch(() => true), { timeout: 25_000 })
+        .toBeNull();
+      await expect(ana.page.getByText('Voz conectada')).toBeVisible({ timeout: 20_000 });
+      await expect(ana.page.getByRole('button', { name: 'Ativar microfone' })).toBeVisible();
+      // Entrar antes de recarregar seria cair duas vezes.
+      expect(sent.filter((message) => message.includes('"voice:join"'))).toHaveLength(1);
+      await ana.context.close();
+    });
+  }
 
   test('o app de desktop pode retomar a transmissão sozinho: o evento de retomada volta ao ar sem clicar no botão', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana', { screen: { color: '#7a2d9e', width: 1280, height: 720 } });
