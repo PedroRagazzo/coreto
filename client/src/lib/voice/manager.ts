@@ -277,13 +277,25 @@ export class VoiceManager {
       if (micChanged(prev, next)) {
         // Se a chamada acabou enquanto o microfone novo abria, ele não tem onde entrar: solta as faixas.
         const mic = this.mic;
-        const raw = await openMicrophone(next);
-        if (this.mic === mic) mic.use(raw);
-        else raw.getTracks().forEach((track) => track.stop());
+        const swap = (raw: MediaStream) => {
+          if (this.mic === mic) mic.use(raw);
+          else raw.getTracks().forEach((track) => track.stop());
+        };
+        // No mesmo aparelho, o antigo é solto antes: com ele aberto, o navegador ignora o processamento novo
+        // (supressão de ruído) e repete o de antes.
+        const same = next.inputDeviceId === prev.inputDeviceId;
+        if (same) mic.release();
+        try {
+          swap(await openMicrophone(next));
+        } catch (err) {
+          // Não abriu: volta ao que funcionava, para a pessoa não ficar muda na chamada.
+          if (same && this.mic === mic) swap(await openMicrophone(prev));
+          throw err;
+        }
       }
     }
     if (next.outputDeviceId !== prev.outputDeviceId) this.mic?.setMonitorDevice(next.outputDeviceId);
-    if (next.outputDeviceId !== prev.outputDeviceId || next.outputVolume !== prev.outputVolume || next.levelVoices !== prev.levelVoices) {
+    if (next.outputDeviceId !== prev.outputDeviceId || next.outputVolume !== prev.outputVolume) {
       for (const peer of this.peers.values()) peer.voice?.setOutput(next);
     }
     if (next.lightStreams !== prev.lightStreams) this.sfuSession?.setLight(next.lightStreams);
@@ -757,7 +769,7 @@ export class VoiceManager {
       // Áudio que não é da tela é o microfone (o som da tela toca pelo <video> de quem assiste).
       if (remote.id !== peer.remoteMedia?.screen && this.playback) {
         peer.voice?.close();
-        const voice = new RemoteVoice(this.playback, remote, this.prefs.userVolumes[peerId] ?? DEFAULT_USER_VOLUME, this.prefs, !this.events.isBot?.(peerId));
+        const voice = new RemoteVoice(this.playback, remote, this.prefs.userVolumes[peerId] ?? DEFAULT_USER_VOLUME, this.prefs);
         voice.output.muted = this.deafened;
         voice.setOutput(this.prefs);
         peer.voice = voice;

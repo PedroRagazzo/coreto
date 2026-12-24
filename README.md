@@ -693,12 +693,11 @@ guardado no aparelho (`localStorage`), porque o microfone do notebook não é o 
   (`withVoiceOpus`, em `shared/src/opus-sdp.ts`, aplicado ao SDP de toda oferta e resposta; o padrão do navegador é 32 kbps, que
   deixa a voz com cara de "lata"). O bot de música segue em estéreo a 128 kbps. Mais que 64 kbps quase não melhora a fala, e na
   malha P2P cada pessoa envia uma cópia para cada outra.
-- **Igualar o volume das vozes** (Configurações, Voz e vídeo; ligado por padrão): cada voz recebida passa por um nivelador
-  (`shared/src/voice-level.ts`, com testes) que mede o nível da fala (só acima de -45 dB, então silêncio e ruído de fundo não
-  contam) e leva a voz, devagar, para perto de -24 dB: sobe até 12 dB quem fala baixo (2,5 dB por segundo de fala) e desce até
-  9 dB quem fala alto (10 dB/s). É só no seu lado e não vale para o bot de música. No fim da cadeia há um limitador suave
-  (curva `softLimit`, sem sobreamostragem: abaixo de 70% do máximo o som passa idêntico) que impede o ganho extra (nivelador,
-  volume por pessoa e volume geral até 200%) de estourar.
+- **Volume das vozes sem ajuste automático:** o Coreto não mexe sozinho no volume de ninguém. O controle automático de ganho do
+  navegador fica sempre desligado (`microphoneConstraints`), e até 100% a voz recebida toca como chegou. Acima de 100% (volume
+  por pessoa ou volume geral) entra um limitador suave (curva `softLimit`, `shared/src/voice-level.ts`) que impede o ganho extra
+  de estourar. Trocar a supressão de ruído no meio da chamada solta o microfone antes de reabrir: com ele aberto, o Chrome
+  ignora o processamento novo.
 - **Sons:** avisos sintetizados na hora (sem arquivos) quando você entra ou sai da chamada, alguém entra ou sai, alguém
   começa ou para de assistir à transmissão que você faz ou assiste, e quando você muta ou ensurdece. Dá para desligar,
   ajustar o volume e ouvir cada um. Ensurdecido, você não ouve ninguém entrar ou sair. A regra de qual som tocar fica em

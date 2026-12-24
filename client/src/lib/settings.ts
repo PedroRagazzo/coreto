@@ -33,9 +33,6 @@ export interface VoicePrefs {
   noiseSuppression: boolean;
   /** Cancelamento de ruído com IA (RNNoise), mais forte que o do navegador; quando ligado, substitui `noiseSuppression`. */
   aiNoiseSuppression: boolean;
-  autoGainControl: boolean;
-  /** Iguala o volume das vozes que você ouve (a de quem fala baixo sobe, a de quem fala alto desce), só no seu lado. */
-  levelVoices: boolean;
   /** Sempre passar pela retransmissão, para quem tem rota ruim na conexão direta. */
   relayOnly: boolean;
   /** Assistir às transmissões na versão leve (metade do tamanho), quando há, para quem tem internet fraca. */
@@ -111,8 +108,6 @@ export const DEFAULT_SETTINGS: Settings = {
     echoCancellation: true,
     noiseSuppression: true,
     aiNoiseSuppression: true,
-    autoGainControl: true,
-    levelVoices: true,
     relayOnly: false,
     lightStreams: false,
     autoSensitivity: true,
@@ -210,8 +205,6 @@ export function loadSettings(): Settings {
       echoCancellation: bool(v.echoCancellation, d.voice.echoCancellation),
       noiseSuppression: bool(v.noiseSuppression, d.voice.noiseSuppression),
       aiNoiseSuppression: bool(v.aiNoiseSuppression, d.voice.aiNoiseSuppression),
-      autoGainControl: bool(v.autoGainControl, d.voice.autoGainControl),
-      levelVoices: bool(v.levelVoices, d.voice.levelVoices),
       relayOnly: bool(v.relayOnly, d.voice.relayOnly),
       lightStreams: bool(v.lightStreams, d.voice.lightStreams),
       autoSensitivity: bool(v.autoSensitivity, d.voice.autoSensitivity),
@@ -255,7 +248,8 @@ export function microphoneConstraints(prefs: VoicePrefs): MediaTrackConstraints 
     echoCancellation: prefs.echoCancellation,
     // Com a IA ligada, só ela limpa o ruído: dois supressores em sequência estragam a voz.
     noiseSuppression: prefs.noiseSuppression && !prefs.aiNoiseSuppression,
-    autoGainControl: prefs.autoGainControl,
+    // Sempre desligado, e dito com todas as letras: sem isto o navegador liga sozinho e mexe no volume da voz.
+    autoGainControl: false,
   };
 }
 

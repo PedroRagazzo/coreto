@@ -2,7 +2,7 @@
 //   manager.ts        a chamada em si: entrar, sair, conexões, sinalização, por onde a tela vai
 //   peer.ts           a conexão com uma pessoa e o que sai por ela
 //   microphone.ts     o microfone (ganho, cancelamento de ruído, porta de ruído)
-//   playback.ts       como a voz de cada pessoa toca (volume, nivelador, saída)
+//   playback.ts       como a voz de cada pessoa toca (volume, limitador, saída)
 //   speaking.ts       quem está falando
 //   soundboard.ts     os sons do quadro de som
 //   quality.ts        a qualidade da conexão com cada pessoa

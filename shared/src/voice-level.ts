@@ -1,22 +1,13 @@
-// Igualar o volume das vozes que você ouve.
+// O nivelador do som das transmissões (só com o volume acima de 100%) e o limitador suave que impede o ganho extra de
+// estourar o som. As vozes não passam por nivelador nenhum: tocam como chegaram.
 //
-// Cada pessoa tem um microfone, uma distância e um jeito de falar: sem ajuste, uma voz chega baixa e outra alta, e você
-// fica mexendo no volume de cada uma. O nivelador mede, para cada pessoa, o nível da fala (só quando ela fala) e ajusta
-// devagar o ganho dessa voz para ela ficar perto de um nível comum. É lento de propósito: ajustar rápido demais faria o
-// volume "respirar" a cada palavra. Um limitador suave no fim impede que o ganho extra estoure o som.
+// O nivelador mede o nível do som e ajusta devagar o ganho para ele ficar perto de um nível comum. É lento de propósito:
+// ajustar rápido demais faria o volume "respirar".
 
-/** O nível da fala para onde o nivelador leva cada voz (RMS, em dB abaixo do máximo). */
-export const LEVELER_TARGET_DB = -24;
-/** Abaixo disto não é fala (silêncio ou ruído de fundo): o nivelador não aprende nem mexe no ganho. */
-export const LEVELER_SPEECH_FLOOR_DB = -45;
-/** O quanto o nivelador pode aumentar a voz de alguém muito baixo, e diminuir a de alguém muito alto (dB). */
-export const LEVELER_MAX_BOOST_DB = 12;
-export const LEVELER_MAX_CUT_DB = -9;
-/** Constante de tempo (s) com que o nível da fala de cada pessoa é estimado. */
+/** Constante de tempo (s) com que o nível do som é estimado. */
 const LEVEL_TIME_CONSTANT_S = 1.5;
-/** Velocidades do ganho (dB por segundo): baixar quando alguém grita é rápido, subir é bem devagar. */
+/** Velocidade para baixar o ganho (dB por segundo): mais rápida que a de subir. */
 const CUT_RATE_DB_PER_S = 10;
-const BOOST_RATE_DB_PER_S = 2.5;
 
 /** Os números do nivelador: para onde leva o nível, até onde sobe e desce o ganho, e o quanto sobe por segundo. */
 export interface LevelerParams {
@@ -26,15 +17,6 @@ export interface LevelerParams {
   maxCutDb: number;
   boostRateDbPerS: number;
 }
-
-/** O nivelador das vozes. */
-export const VOICE_LEVELER: LevelerParams = {
-  targetDb: LEVELER_TARGET_DB,
-  floorDb: LEVELER_SPEECH_FLOOR_DB,
-  maxBoostDb: LEVELER_MAX_BOOST_DB,
-  maxCutDb: LEVELER_MAX_CUT_DB,
-  boostRateDbPerS: BOOST_RATE_DB_PER_S,
-};
 
 /** Acima de 100%, o volume de uma transmissão (o som dela costuma chegar mais baixo que a voz) passa a nivelar o som também. */
 export const STREAM_LEVELER_BASE_DB = -20;
@@ -55,7 +37,7 @@ export function streamLevelerParams(volume: number): LevelerParams {
 }
 
 export interface LevelerState {
-  /** O nível da fala estimado (dB); `null` até ouvir a primeira fala. */
+  /** O nível do som estimado (dB); `null` até ouvir o primeiro som. */
   levelDb: number | null;
   /** O ganho atual (dB). */
   gainDb: number;
@@ -67,7 +49,7 @@ export const initialLeveler = (): LevelerState => ({ levelDb: null, gainDb: 0 })
  * Um passo do nivelador. `rmsDb` é o nível medido agora, ANTES do ganho (para o ganho não realimentar a medida) e
  * `dt` o tempo desde o passo anterior (s). Em silêncio nada muda.
  */
-export function levelerStep(state: LevelerState, rmsDb: number, dt: number, params: LevelerParams = VOICE_LEVELER): LevelerState {
+export function levelerStep(state: LevelerState, rmsDb: number, dt: number, params: LevelerParams): LevelerState {
   if (!Number.isFinite(rmsDb) || rmsDb < params.floorDb || dt <= 0) return state;
   const alpha = 1 - Math.exp(-dt / LEVEL_TIME_CONSTANT_S);
   const levelDb = state.levelDb === null ? rmsDb : state.levelDb + (rmsDb - state.levelDb) * alpha;

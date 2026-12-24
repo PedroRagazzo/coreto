@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { audioBytesReceived, joinCall, openPerson } from '../support/app';
 
+// Confere tudo antes de falhar, para um erro não esconder os outros.
+const soft = expect.configure({ soft: true });
+
 test.describe('configurações de voz', () => {
   test('o volume das chamadas vai até 200% e continua assim depois de recarregar', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
@@ -25,7 +28,7 @@ test.describe('configurações de voz', () => {
     await ana.page.evaluate(() => {
       const key = 'coreto.settings';
       const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
-      localStorage.setItem(key, JSON.stringify({ ...saved, voice: { ...(saved.voice ?? {}), outputVolume: 2, levelVoices: false } }));
+      localStorage.setItem(key, JSON.stringify({ ...saved, voice: { ...(saved.voice ?? {}), outputVolume: 2 } }));
     });
     // Registra os nós de ganho que a página cria, para ler o ganho que a voz de verdade recebeu.
     await ana.page.addInitScript(() => {
@@ -54,47 +57,64 @@ test.describe('configurações de voz', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
-  test('igualar o volume sobe a voz de quem fala baixo, e desligar volta ao normal na hora', async ({ browser }) => {
-    test.setTimeout(90_000);
+  test('a voz dos outros chega sem ajuste automático, mesmo para quem tinha os ajustes antigos ligados', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
     const bruno = await openPerson(browser, 'Bruno');
-    // A Ana registra os nós de ganho que a página cria. E a voz do Bruno que ela mede é sintética: baixa (cerca de -37 dB)
-    // e constante. O microfone falso do navegador só faz bipes curtos, cujo nível varia de máquina para máquina (no CI o
-    // teste ficava 40 s sem ver o ganho subir). Só o medidor do nivelador (fftSize 2048) é trocado; o de "quem está falando"
-    // (512) segue real.
-    await ana.page.addInitScript(() => {
-      const gains: GainNode[] = [];
-      (window as unknown as { __gains: GainNode[] }).__gains = gains;
-      const create = AudioContext.prototype.createGain;
-      AudioContext.prototype.createGain = function (this: AudioContext) {
-        const node = create.call(this);
-        gains.push(node);
-        return node;
-      };
-      const read = AnalyserNode.prototype.getFloatTimeDomainData;
-      AnalyserNode.prototype.getFloatTimeDomainData = function (this: AnalyserNode, array: Float32Array<ArrayBuffer>) {
-        if (this.fftSize !== 2048) return read.call(this, array);
-        for (let i = 0; i < array.length; i++) array[i] = 0.02 * Math.sin(i / 3);
-      };
+    // Como estava guardado no aparelho de quem usava as versões antigas.
+    await ana.page.evaluate(() => {
+      const key = 'coreto.settings';
+      const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+      localStorage.setItem(key, JSON.stringify({ ...saved, voice: { ...(saved.voice ?? {}), autoGainControl: true, levelVoices: true } }));
     });
-    await Promise.all([ana.page.reload(), bruno.page.reload()]);
+    // Registra os microfones abertos e por onde passa o som de cada voz.
+    await ana.page.addInitScript(() => {
+      const w = window as unknown as { __mics: MediaStreamTrack[]; __toOutput: string[] };
+      w.__mics = [];
+      w.__toOutput = [];
+      const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        const stream = await open(constraints);
+        w.__mics.push(...stream.getAudioTracks());
+        return stream;
+      };
+      // Quem escreve na saída da voz: o volume direto, ou o fim do limitador (ganho fixo de 4).
+      const connect = AudioNode.prototype.connect as (this: AudioNode, ...args: unknown[]) => AudioNode;
+      AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+        if (args[0] instanceof MediaStreamAudioDestinationNode && this instanceof GainNode) {
+          w.__toOutput.push(this.gain.value === 4 ? 'limitador' : 'direto');
+        }
+        return connect.apply(this, args);
+      } as typeof AudioNode.prototype.connect;
+    });
+    await ana.page.reload();
     await joinCall(ana.page);
     await joinCall(bruno.page);
+    await expect.poll(() => audioBytesReceived(ana.page), { timeout: 20_000 }).toBeGreaterThan(2_000);
 
-    // Os ganhos que passam de 1 mas não são os fixos do limitador (4) nem o volume geral (1): o do nivelador.
-    const boosts = () =>
-      ana.page.evaluate(() =>
-        (window as unknown as { __gains: GainNode[] }).__gains.map((g) => g.gain.value).filter((v) => v > 1.15 && v < 3.9).length,
-      );
-    // O nivelador é lento de propósito (sobe 2,5 dB por segundo de fala), então basta ele começar a subir.
-    await expect.poll(boosts, { timeout: 40_000, intervals: [500] }).toBeGreaterThan(0);
+    const mic = () => ana.page.evaluate(() => (window as unknown as { __mics: MediaStreamTrack[] }).__mics.at(-1)!.getSettings());
+    expect.soft((await mic()).autoGainControl).toBe(false);
+    // Em 100% nada mexe na voz: nem nivelador, nem limitador.
+    const paths = () => ana.page.evaluate(() => (window as unknown as { __toOutput: string[] }).__toOutput);
+    expect.soft(await paths()).toContain('direto');
+    expect.soft(await paths()).not.toContain('limitador');
 
     await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
-    const toggle = ana.page.getByRole('switch', { name: 'Igualar o volume das vozes' });
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect.poll(boosts, { timeout: 10_000 }).toBe(0);
+    await expect(ana.page.getByRole('switch', { name: 'Cancelamento de eco' })).toBeVisible();
+    await expect.soft(ana.page.getByRole('switch', { name: 'Controle automático de ganho' })).toHaveCount(0);
+    await expect.soft(ana.page.getByRole('switch', { name: 'Igualar o volume das vozes' })).toHaveCount(0);
+
+    // Acima de 100% o limitador entra, para o ganho extra não estourar; voltando a 100%, sai.
+    const volume = ana.page.getByRole('slider', { name: /Volume das chamadas/ });
+    await volume.fill('2');
+    await soft.poll(async () => (await paths()).at(-1)).toBe('limitador');
+    await volume.fill('1');
+    await soft.poll(async () => (await paths()).at(-1)).toBe('direto');
+
+    // Mudar o processamento no meio da chamada vale na hora: sem a IA, quem limpa o ruído é o navegador.
+    expect((await mic()).noiseSuppression).toBe(false);
+    await ana.page.getByRole('switch', { name: 'Cancelamento de ruído com IA' }).click();
+    await soft.poll(async () => (await mic()).noiseSuppression, { timeout: 10_000 }).toBe(true);
+    expect.soft((await mic()).autoGainControl).toBe(false);
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 });

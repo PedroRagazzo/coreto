@@ -39,8 +39,8 @@ export function VoiceVideoSettings() {
     setPermissionError(null);
     try {
       const stream = await navigator.mediaDevices
-        .getUserMedia({ audio: true, video: true })
-        .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }));
+        .getUserMedia({ audio: { autoGainControl: false }, video: true })
+        .catch(() => navigator.mediaDevices.getUserMedia({ audio: { autoGainControl: false } }));
       stream.getTracks().forEach((t) => t.stop());
       await refresh();
     } catch {
@@ -118,18 +118,6 @@ export function VoiceVideoSettings() {
           checked={prefs.noiseSuppression && !prefs.aiNoiseSuppression}
           disabled={prefs.aiNoiseSuppression}
           onChange={(v) => setVoice({ noiseSuppression: v })}
-        />
-        <Toggle
-          label="Controle automático de ganho"
-          description="Ajusta o volume da sua voz sozinho. Desligue para controlar só pelo volume do microfone."
-          checked={prefs.autoGainControl}
-          onChange={(v) => setVoice({ autoGainControl: v })}
-        />
-        <Toggle
-          label="Igualar o volume das vozes"
-          description="Aproxima o volume de quem fala baixo e de quem fala alto, só no seu lado, e evita que o som estoure. Desligue se preferir ajustar cada pessoa na mão."
-          checked={prefs.levelVoices}
-          onChange={(v) => setVoice({ levelVoices: v })}
         />
         <Toggle
           label="Usar sempre a retransmissão"
@@ -262,7 +250,7 @@ function MicTest({ prefs, onChange }: { prefs: VoicePrefs; onChange: (patch: Par
       setLevel(null);
     };
     // Reabre ao trocar o microfone ou o processamento; volume e sensibilidade mudam sem reabrir (abaixo).
-  }, [running, prefs.inputDeviceId, prefs.echoCancellation, prefs.noiseSuppression, prefs.aiNoiseSuppression, prefs.autoGainControl, prefs.outputDeviceId]);
+  }, [running, prefs.inputDeviceId, prefs.echoCancellation, prefs.noiseSuppression, prefs.aiNoiseSuppression, prefs.outputDeviceId]);
 
   useEffect(() => pipelineRef.current?.setVolume(prefs.inputVolume), [prefs.inputVolume]);
   useEffect(() => pipelineRef.current?.setSensitivity(prefs), [prefs.autoSensitivity, prefs.inputSensitivity]);

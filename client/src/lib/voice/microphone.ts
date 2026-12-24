@@ -95,6 +95,11 @@ export class MicPipeline {
     this.source.connect(this.gain);
   }
 
+  /** Solta o microfone aberto; a cadeia continua de pé, em silêncio, até o próximo `use`. */
+  release(): void {
+    this.raw?.getTracks().forEach((track) => track.stop());
+  }
+
   setVolume(volume: number): void {
     this.gain.gain.setTargetAtTime(volume, this.context.currentTime, 0.05);
   }
@@ -173,5 +178,4 @@ export const micChanged = (a: VoicePrefs, b: VoicePrefs) =>
   a.inputDeviceId !== b.inputDeviceId ||
   a.echoCancellation !== b.echoCancellation ||
   a.noiseSuppression !== b.noiseSuppression ||
-  a.aiNoiseSuppression !== b.aiNoiseSuppression ||
-  a.autoGainControl !== b.autoGainControl;
+  a.aiNoiseSuppression !== b.aiNoiseSuppression;

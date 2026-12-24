@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-24',
+    title: 'O volume das vozes agora é só seu',
+    items: [
+      {
+        title: 'Sem ajuste automático de volume',
+        text: 'O Coreto não aumenta nem abaixa mais as vozes sozinho. Se alguém ficar baixo ou alto, clique com o botão direito na pessoa e ajuste o volume dela, até 200%.',
+      },
+    ],
+  },
+  {
     id: '2026-12-22-4',
     title: 'Ping alto na chamada?',
     items: [

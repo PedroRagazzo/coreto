@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   initialLeveler,
-  LEVELER_MAX_BOOST_DB,
-  LEVELER_MAX_CUT_DB,
-  LEVELER_TARGET_DB,
   levelerStep,
   LIMIT_HEADROOM,
   streamLevelerParams,
   rmsDb,
   softLimit,
   softLimitCurve,
+  type LevelerParams,
   type LevelerState,
 } from '../../../shared/src/voice-level.js';
+
+const PARAMS: LevelerParams = { targetDb: -24, floorDb: -45, maxBoostDb: 12, maxCutDb: -9, boostRateDbPerS: 2.5 };
 
 /** Roda o nivelador por `seconds` com a fala sempre no mesmo nível, em passos de 100 ms. */
 function run(level: number, seconds: number, from: LevelerState = initialLeveler()): LevelerState {
   let state = from;
-  for (let t = 0; t < seconds; t += 0.1) state = levelerStep(state, level, 0.1);
+  for (let t = 0; t < seconds; t += 0.1) state = levelerStep(state, level, 0.1, PARAMS);
   return state;
 }
 
@@ -28,7 +28,7 @@ describe('streamLevelerParams', () => {
     expect(at300.maxBoostDb).toBeGreaterThan(at200.maxBoostDb);
   });
 
-  it('um som que chega baixo (-34 dB) sobe bem mais que o da voz e mais ainda com o volume em 300%', () => {
+  it('um som que chega baixo (-34 dB) sobe, e mais ainda com o volume em 300%', () => {
     let a = initialLeveler();
     let b = initialLeveler();
     for (let t = 0; t < 30; t += 0.1) {
@@ -52,7 +52,7 @@ describe('levelerStep', () => {
     expect(early.gainDb).toBeGreaterThan(0);
     expect(early.gainDb).toBeLessThan(6); // sobe devagar, não de uma vez
     const settled = run(-34, 30);
-    expect(settled.gainDb).toBeCloseTo(LEVELER_TARGET_DB - -34, 0); // 10 dB
+    expect(settled.gainDb).toBeCloseTo(PARAMS.targetDb - -34, 0); // 10 dB
   });
 
   it('uma voz alta desce, mais rápido do que sobe', () => {
@@ -60,37 +60,37 @@ describe('levelerStep', () => {
     expect(cut.gainDb).toBeLessThan(-3);
     const boost = run(-34, 2);
     expect(Math.abs(cut.gainDb)).toBeGreaterThan(Math.abs(boost.gainDb));
-    expect(run(-14, 30).gainDb).toBeCloseTo(LEVELER_MAX_CUT_DB, 5); // queria -10 dB, mas o corte tem teto de -9
+    expect(run(-14, 30).gainDb).toBeCloseTo(PARAMS.maxCutDb, 5); // queria -10 dB, mas o corte tem teto de -9
   });
 
   it('não passa dos limites: nem aumenta demais quem fala muito baixo, nem corta demais quem grita', () => {
-    expect(run(-44, 60).gainDb).toBeCloseTo(LEVELER_MAX_BOOST_DB, 5);
-    expect(run(-2, 60).gainDb).toBeCloseTo(LEVELER_MAX_CUT_DB, 5);
+    expect(run(-44, 60).gainDb).toBeCloseTo(PARAMS.maxBoostDb, 5);
+    expect(run(-2, 60).gainDb).toBeCloseTo(PARAMS.maxCutDb, 5);
   });
 
   it('quem já está no nível comum fica como está', () => {
-    expect(run(LEVELER_TARGET_DB, 20).gainDb).toBeCloseTo(0, 5);
+    expect(run(PARAMS.targetDb, 20).gainDb).toBeCloseTo(0, 5);
   });
 
   it('em silêncio ou ruído de fundo nada muda (não aprende nem aumenta o ruído)', () => {
     const talking = run(-34, 10);
-    expect(levelerStep(talking, -60, 0.1)).toBe(talking);
-    expect(levelerStep(talking, -Infinity, 0.1)).toBe(talking);
-    expect(levelerStep(talking, NaN, 0.1)).toBe(talking);
-    expect(levelerStep(talking, -30, 0)).toBe(talking);
+    expect(levelerStep(talking, -60, 0.1, PARAMS)).toBe(talking);
+    expect(levelerStep(talking, -Infinity, 0.1, PARAMS)).toBe(talking);
+    expect(levelerStep(talking, NaN, 0.1, PARAMS)).toBe(talking);
+    expect(levelerStep(talking, -30, 0, PARAMS)).toBe(talking);
     expect(run(-60, 20).gainDb).toBe(0);
   });
 
   it('uma palavra mais fraca no meio da fala quase não mexe no ganho (o nível é uma média lenta)', () => {
     const settled = run(-24, 20);
-    const after = levelerStep(settled, -40, 0.1);
+    const after = levelerStep(settled, -40, 0.1, PARAMS);
     expect(Math.abs(after.gainDb - settled.gainDb)).toBeLessThan(0.3);
   });
 
   it('o ganho nunca muda mais que a velocidade permitida por passo', () => {
     let state = run(-34, 10);
     for (const level of [-5, -40, -3, -44]) {
-      const next = levelerStep(state, level, 0.1);
+      const next = levelerStep(state, level, 0.1, PARAMS);
       expect(Math.abs(next.gainDb - state.gainDb)).toBeLessThanOrEqual(1.0 + 1e-9); // 10 dB/s × 0,1 s
       state = next;
     }
