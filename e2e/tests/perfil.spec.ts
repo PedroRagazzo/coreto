@@ -53,3 +53,26 @@ test.describe('foto de perfil', () => {
     await bia.context.close();
   });
 });
+
+test('o recado aparece embaixo do nome para os outros, fica depois de recarregar e some ao ser tirado', async ({ browser }) => {
+  const ana = await openPerson(browser, 'Ana');
+  const bia = await openPerson(browser, 'Bia');
+  const { page } = ana;
+  const row = (viewer: typeof ana) => viewer.page.getByRole('complementary', { name: 'Membros' }).getByRole('listitem').filter({ hasText: ana.name });
+  await expect(row(bia)).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Configurações', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Configurações' });
+  await settings.getByRole('button', { name: 'Perfil', exact: true }).click();
+  await settings.getByRole('textbox', { name: 'Recado' }).fill('  volto   às 20h ');
+  await settings.getByRole('button', { name: 'Salvar recado' }).click();
+  await expect(row(bia)).toContainText('volto às 20h');
+
+  await bia.page.reload();
+  await expect(row(bia)).toContainText('volto às 20h');
+
+  await settings.getByRole('button', { name: 'Tirar recado' }).click();
+  await expect(row(bia)).not.toContainText('volto às 20h');
+  await expect(settings.getByRole('textbox', { name: 'Recado' })).toHaveValue('');
+  await Promise.all([ana, bia].map((p) => p.context.close()));
+});

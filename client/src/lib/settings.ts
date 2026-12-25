@@ -69,6 +69,8 @@ export interface Keybinds {
   mute: string[] | null;
   /** Fecha o microfone só enquanto está apertado. */
   holdMute: string[] | null;
+  /** Com uma combinação gravada, o microfone só abre enquanto ela está apertada. */
+  pushToTalk: string[] | null;
   deafen: string[] | null;
   /** Corta os sons do quadro de som que você está tocando. */
   stopSounds: string[] | null;
@@ -93,6 +95,8 @@ export interface Settings {
   soundKeybinds: Record<string, string[]>;
   /** Volume de cada som do quadro de som, pelo id do som (1 = como veio; só guarda o que difere). Só deste aparelho. */
   soundVolumes: Record<string, number>;
+  /** O som que toca quando você entra numa chamada, por espaço (id do espaço → id do som). Só deste aparelho. */
+  entranceSounds: Record<string, string>;
 }
 
 /** Quanto o volume de um som do quadro pode ser mexido (acima de 1 é ganho). */
@@ -119,9 +123,10 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: { messageFontSize: 15, compact: false, linkPreviews: true },
   sounds: { enabled: true, volume: 0.5 },
   notifications: { enabled: true, preview: true, mutedChannels: [] },
-  keybinds: { mute: null, holdMute: null, deafen: null, stopSounds: null },
+  keybinds: { mute: null, holdMute: null, pushToTalk: null, deafen: null, stopSounds: null },
   soundKeybinds: {},
   soundVolumes: {},
+  entranceSounds: {},
 };
 
 const STORAGE_KEY = 'coreto.settings';
@@ -165,6 +170,16 @@ function soundVolumes(value: unknown): Record<string, number> {
   return result;
 }
 
+/** O som de entrada de cada espaço: id do espaço → id do som. */
+function entranceSounds(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0 && entry[1].length <= 64)
+      .slice(0, 200),
+  );
+}
+
 function userVolumes(value: unknown): Record<string, UserVolume> {
   const result: Record<string, UserVolume> = {};
   if (!value || typeof value !== 'object') return result;
@@ -188,6 +203,7 @@ export function loadSettings(): Settings {
     keybinds: Partial<Keybinds>;
     soundKeybinds: unknown;
     soundVolumes: unknown;
+    entranceSounds: unknown;
   }> = {};
   try {
     raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
@@ -234,11 +250,13 @@ export function loadSettings(): Settings {
     keybinds: {
       mute: sanitizeKeybind(k.mute),
       holdMute: sanitizeKeybind(k.holdMute),
+      pushToTalk: sanitizeKeybind(k.pushToTalk),
       deafen: sanitizeKeybind(k.deafen),
       stopSounds: sanitizeKeybind(k.stopSounds),
     },
     soundKeybinds: soundKeybinds(raw.soundKeybinds),
     soundVolumes: soundVolumes(raw.soundVolumes),
+    entranceSounds: entranceSounds(raw.entranceSounds),
   };
 }
 

@@ -71,6 +71,20 @@ export function registerPresence(io: IO, socket: AppSocket, store: Store, limits
     ack({ ok: true, data: { displayName: result.displayName } });
   });
 
+  // O recado: a frase curta embaixo do nome.
+  socket.on('account:note', async (req, ack) => {
+    if (!isFunction(ack)) return;
+    if (typeof req?.note !== 'string') return ack({ ok: false, error: 'Escreva o recado.' });
+    if (!limits.note.take(userId)) return ack(TOO_FAST);
+    try {
+      const note = await store.accounts.setNote(userId, req.note);
+      io.to([...audienceOf(store, userId), rooms.user(userId)]).emit('user:noted', { userId, note });
+      ack({ ok: true, data: { note } });
+    } catch (err) {
+      ack(storageError('account:note', err));
+    }
+  });
+
   socket.on('presence:set', (status) => {
     if (!limits.presence.take(userId)) return;
     if (status === 'online' || status === 'idle' || status === 'dnd') setStatus(io, store, userId, status);

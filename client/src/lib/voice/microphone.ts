@@ -10,6 +10,8 @@ export interface MicLevel {
   open: boolean;
 }
 
+/** Em quanto tempo abaixa um som cortado no meio. */
+const CLIP_FADE_S = 0.5;
 const GATE_WORKLET_URL = `${import.meta.env.BASE_URL}mic-gate.worklet.js`;
 
 /**
@@ -100,8 +102,9 @@ export class MicPipeline {
     this.raw?.getTracks().forEach((track) => track.stop());
   }
 
-  setVolume(volume: number): void {
-    this.gain.gain.setTargetAtTime(volume, this.context.currentTime, 0.05);
+  /** `smoothing` (s): quanto menor, mais rápido o volume muda. */
+  setVolume(volume: number, smoothing = 0.05): void {
+    this.gain.gain.setTargetAtTime(volume, this.context.currentTime, smoothing);
   }
 
   /** Decodifica um áudio (MP3, OGG, WAV...) para tocar aqui. */
@@ -112,9 +115,9 @@ export class MicPipeline {
   /**
    * Toca o som junto com o microfone: ele entra na mesma saída que vai para a chamada, então todo mundo o ouve como se
    * viesse de você. Com `monitor`, você também o ouve (no volume `monitor`, de 0 a 1). Devolve a função que o corta.
-   * `onEnded` roda quando termina ou é cortado.
+   * `onEnded` roda quando termina ou é cortado. Com `maxSeconds`, um som mais longo abaixa e para ali.
    */
-  playClip(buffer: AudioBuffer, volume: number, monitor: number, onEnded: () => void): () => void {
+  playClip(buffer: AudioBuffer, volume: number, monitor: number, onEnded: () => void, maxSeconds = Infinity): () => void {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     const toCall = this.context.createGain();
@@ -132,7 +135,16 @@ export class MicPipeline {
       toYou?.disconnect();
       onEnded();
     };
-    source.start();
+    if (buffer.duration > maxSeconds) {
+      const end = this.context.currentTime + maxSeconds;
+      for (const node of [toCall, toYou]) {
+        node?.gain.setValueAtTime(node.gain.value, end - CLIP_FADE_S);
+        node?.gain.linearRampToValueAtTime(0, end);
+      }
+      source.start(0, 0, maxSeconds);
+    } else {
+      source.start();
+    }
     return () => {
       try {
         source.stop();

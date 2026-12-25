@@ -89,6 +89,8 @@ describe('reachesMasked: o que chega ao vivo a quem está com a máscara', () =>
 
   it('não chega quem está online, quem está em chamada, nem aviso de digitação', () => {
     expect(reachesMasked('presence:update', { userId: 'outro', status: 'online' }, me)).toBe(false);
+    expect(reachesMasked('user:noted', { userId: 'outro', note: 'oi' }, me)).toBe(false);
+    expect(reachesMasked('user:noted', { userId: me, note: 'oi' }, me)).toBe(true);
     for (const event of ['voice:update', 'voice:peer-left', 'voice:signal', 'music:state', 'typing', 'member:joined']) {
       expect(reachesMasked(event, { userId: 'outro' }, me), event).toBe(false);
     }

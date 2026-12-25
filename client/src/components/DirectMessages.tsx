@@ -67,8 +67,13 @@ export function DirectMessagesSidebar() {
                     }`}
                   >
                     <Avatar name={partner.displayName} color={partner.avatarColor} image={partner.avatarId} status={partner.status} size="sm" />
-                    <span className={`flex-1 truncate text-[15px] ${unread ? 'font-semibold text-fg' : ''}`}>
-                      {partner.displayName}
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-[15px] ${unread ? 'font-semibold text-fg' : ''}`}>{partner.displayName}</span>
+                      {partner.note && (
+                        <span className="block truncate text-xs text-faint" title={partner.note}>
+                          {partner.note}
+                        </span>
+                      )}
                     </span>
                     {unread > 0 && <UnreadBadge count={unread} />}
                   </button>

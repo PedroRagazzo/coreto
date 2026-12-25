@@ -266,6 +266,18 @@ export function userRenamed(state: RealtimeState, action: ActionOf<'user:renamed
   };
 }
 
+/** Alguém trocou ou tirou o recado. */
+export function userNoted(state: RealtimeState, action: ActionOf<'user:noted'>): RealtimeState {
+  const user = state.users[action.userId];
+  if (!user) return state;
+  const updated = { ...user, note: action.note };
+  return {
+    ...state,
+    users: { ...state.users, [action.userId]: updated },
+    me: state.me?.id === action.userId ? updated : state.me,
+  };
+}
+
 export function memberJoined(state: RealtimeState, action: ActionOf<'member:joined'>): RealtimeState {
   const users = { ...state.users, [action.user.id]: action.user };
   const snapshot = state.snapshot;

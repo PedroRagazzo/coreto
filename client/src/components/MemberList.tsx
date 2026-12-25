@@ -89,11 +89,18 @@ function MemberGroup({ title, entries, onMessage, dimmed = false }: MemberGroupP
                 }`}
               >
                 <Avatar name={name} color={user.avatarColor} image={user.avatarId} status={user.status} size="sm" />
-                <span
-                  className="truncate text-[15px] font-medium text-muted"
-                  style={{ color: roleColorOf(state.snapshot, user.id) ?? undefined }}
-                >
-                  {name}
+                <span className="min-w-0">
+                  <span
+                    className="block truncate text-[15px] font-medium text-muted"
+                    style={{ color: roleColorOf(state.snapshot, user.id) ?? undefined }}
+                  >
+                    {name}
+                  </span>
+                  {user.note && (
+                    <span className="block truncate text-xs text-faint" title={user.note}>
+                      {user.note}
+                    </span>
+                  )}
                 </span>
                 <MemberTag user={user} className="shrink-0" />
               </button>

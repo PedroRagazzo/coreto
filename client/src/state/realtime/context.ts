@@ -5,6 +5,7 @@ import type { Id } from '@shared/models';
 import type { Ack } from '@shared/protocol';
 import type { Dispatch, MutableRefObject } from 'react';
 import type { Identity } from '../../lib/identity';
+import type { Settings } from '../../lib/settings';
 import type { AppSocket } from '../../lib/socket';
 import type { VoiceManager } from '../../lib/voice';
 import type { RealtimeState } from './state';
@@ -17,6 +18,8 @@ export interface ActionContext {
   socketRef: MutableRefObject<AppSocket | null>;
   voiceRef: MutableRefObject<VoiceManager | null>;
   identityRef: MutableRefObject<Identity>;
+  /** As configurações deste aparelho, sempre as de agora. */
+  settingsRef: MutableRefObject<Settings>;
   /** Último aviso de "digitando" enviado, para não mandar um a cada tecla. */
   lastTypingRef: MutableRefObject<{ channelId: Id | null; at: number }>;
   /** Links cujo cartão já foi pedido (um pedido por link, mesmo que ele apareça em várias mensagens). */

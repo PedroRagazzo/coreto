@@ -59,6 +59,9 @@ export interface VoiceEvents {
   isBot?: (userId: Id) => boolean;
 }
 
+/** Apertando para falar: quanto o microfone ainda fica aberto depois de soltar. */
+const TALK_TAIL_MS = 200;
+
 export class VoiceManager {
   private localStream: MediaStream | null = null;
   private mic: MicPipeline | null = null;
@@ -74,6 +77,10 @@ export class VoiceManager {
   private readonly detector: SpeakingDetector;
   /** Você está mutado (o microfone fechado)? Um som do quadro de som ainda toca assim: ele abre a saída só para ele. */
   private mutedState = false;
+  /** Apertar para falar: ligado, o microfone só abre com `talking`. Para os outros, a pessoa não aparece mutada. */
+  private pushToTalk = false;
+  private talking = false;
+  private talkTail: ReturnType<typeof setTimeout> | undefined;
   private readonly sounds = new SoundBoard({
     mic: () => this.mic,
     inCall: () => this.localStream !== null,
@@ -328,21 +335,55 @@ export class VoiceManager {
     this.applyMic();
   }
 
+  /** Liga ou desliga o modo "apertar para falar". */
+  setPushToTalk(enabled: boolean): void {
+    if (this.pushToTalk === enabled) return;
+    this.pushToTalk = enabled;
+    this.applyMic();
+  }
+
+  /** A tecla de falar foi apertada ou solta. Ao soltar, o microfone fecha um instante depois, para não comer o fim da frase. */
+  setTalking(talking: boolean): void {
+    clearTimeout(this.talkTail);
+    if (talking === this.talking) return;
+    const apply = () => {
+      this.talking = talking;
+      this.applyMic();
+    };
+    if (talking) apply();
+    else this.talkTail = setTimeout(apply, TALK_TAIL_MS);
+  }
+
   /**
    * Abre ou fecha o microfone: mutado, ele fica fechado, a não ser enquanto toca um som do quadro de som (a saída abre
    * só para o som, e o microfone em si fica sem volume, então ninguém ouve você).
    */
   private applyMic(): void {
-    const open = !this.mutedState || this.sounds.playing > 0;
+    const closed = this.mutedState || (this.pushToTalk && !this.talking);
+    const open = !closed || this.sounds.playing > 0;
     this.localStream?.getAudioTracks().forEach((track) => {
       track.enabled = open;
     });
-    this.mic?.setVolume(this.mutedState ? 0 : this.prefs.inputVolume);
+    // Apertando para falar, abre depressa: a primeira sílaba não pode sair baixa.
+    this.mic?.setVolume(closed ? 0 : this.prefs.inputVolume, this.pushToTalk ? 0.01 : undefined);
   }
 
   /** Toca um som do quadro de som para a chamada toda (ver `SoundBoard.play`). */
-  playSound(id: Id, load: () => Promise<ArrayBuffer>, volume: number): Promise<void> {
-    return this.sounds.play(id, load, volume);
+  playSound(id: Id, load: () => Promise<ArrayBuffer>, volume: number, maxSeconds?: number): Promise<void> {
+    return this.sounds.play(id, load, volume, maxSeconds);
+  }
+
+  /**
+   * Espera as conexões com quem está na sala abrirem (no máximo `maxMs`: alguém pode estar com a rede ruim). Resolve `false` se a
+   * chamada acabou ou mudou nesse meio-tempo.
+   */
+  async peersReady(maxMs: number): Promise<boolean> {
+    const { mic } = this;
+    const deadline = Date.now() + maxMs;
+    while (this.mic === mic && Date.now() < deadline && [...this.peers.values()].some((peer) => peer.pc.connectionState !== 'connected')) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return mic !== null && this.mic === mic;
   }
 
   /** Corta os sons do quadro de som que estão tocando. */

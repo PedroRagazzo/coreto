@@ -44,7 +44,7 @@ export function useUnreadTitle(state: RealtimeState, mutedChannels: string[]): v
 }
 
 /** Mantém a voz em dia com as configurações e com a lista da sala (quem assiste a quem). */
-export function useVoiceSync(state: RealtimeState, { dispatch, socketRef, voiceRef }: ActionContext, voicePrefs: VoicePrefs, identity: Identity): void {
+export function useVoiceSync(state: RealtimeState, { dispatch, socketRef, voiceRef }: ActionContext, voicePrefs: VoicePrefs, pushToTalk: boolean, identity: Identity): void {
   // Configurações de voz e vídeo valem na hora, inclusive no meio da chamada.
   useEffect(() => {
     voiceRef.current
@@ -52,6 +52,8 @@ export function useVoiceSync(state: RealtimeState, { dispatch, socketRef, voiceR
       .then(({ camera }) => camera && dispatch({ type: 'camera:mine', stream: camera }))
       .catch((err: unknown) => dispatch({ type: 'voice:self', patch: { error: describeMediaError(err) } }));
   }, [voicePrefs, identity, dispatch, voiceRef]);
+
+  useEffect(() => voiceRef.current?.setPushToTalk(pushToTalk), [pushToTalk, identity, voiceRef]);
 
   // Sua tela vai só para quem está assistindo, segundo a lista da sala.
   const myRoom = state.myVoice.channelId ? state.voice[state.myVoice.channelId] : undefined;

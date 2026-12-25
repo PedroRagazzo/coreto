@@ -4,23 +4,46 @@ import { MuteHold } from '@shared/keybinds';
 import { hasPermission, Permission } from '@shared/permissions';
 import type { Id, SpaceSnapshot } from '@shared/models';
 import type { Ack } from '@shared/protocol';
-import { checkSoundFile, fetchSound, uploadSound } from '../../../lib/soundboard';
+import { checkSoundFile, fetchSound, readSoundboardVolume, uploadSound } from '../../../lib/soundboard';
 import { describeCameraError, describeMediaError, describeScreenError } from '../../../lib/voice';
 import { ask, settle, type ActionContext } from '../context';
 import { IDLE_VOICE } from '../state';
 import type { RealtimeActions } from '../types';
 
+/** O som de entrada toca no máximo isto, e não de novo antes deste intervalo (quem fica entrando e saindo não vira barulho). */
+const ENTRANCE_MAX_SECONDS = 6;
+const ENTRANCE_COOLDOWN_MS = 60_000;
+/** Quanto esperar as conexões com a sala abrirem antes de tocar. */
+const ENTRANCE_WAIT_MS = 4_000;
+
 export function createVoiceActions(ctx: ActionContext) {
-  const { dispatch, stateRef, socketRef, voiceRef, identityRef } = ctx;
+  const { dispatch, stateRef, socketRef, voiceRef, identityRef, settingsRef } = ctx;
 
   const emitVoiceState = (muted: boolean, deafened: boolean) => socketRef.current?.emit('voice:state', { muted, deafened });
 
   const hold = new MuteHold();
 
+  let lastEntranceAt = 0;
+  /** Toca, para a sala toda, o som que a pessoa escolheu para quando entra numa chamada deste espaço. */
+  const playEntrance = async (spaceId: Id) => {
+    const voice = voiceRef.current;
+    const { entranceSounds, soundVolumes } = settingsRef.current;
+    const clipId = entranceSounds[spaceId];
+    if (!voice || !clipId || Date.now() - lastEntranceAt < ENTRANCE_COOLDOWN_MS) return;
+    lastEntranceAt = Date.now();
+    try {
+      // Baixa enquanto as conexões abrem; quem ainda não se conectou não ouviria.
+      const [bytes, ready] = await Promise.all([fetchSound(clipId), voice.peersReady(ENTRANCE_WAIT_MS)]);
+      if (ready) await voice.playSound(clipId, async () => bytes, readSoundboardVolume() * (soundVolumes[clipId] ?? 1), ENTRANCE_MAX_SECONDS);
+    } catch {
+      // O som saiu do quadro ou a rede falhou: entra sem som.
+    }
+  };
+
   /** Entra num canal de voz do espaço aberto; resolve `true` se ficou conectado a ele. */
   const joinVoice = async (
     channelId: Id,
-    { from, muted = false, deafened = false }: { from?: SpaceSnapshot; muted?: boolean; deafened?: boolean } = {},
+    { from, muted = false, deafened = false, returning = false }: { from?: SpaceSnapshot; muted?: boolean; deafened?: boolean; returning?: boolean } = {},
   ): Promise<boolean> => {
     const { myVoice, me } = stateRef.current;
     const snapshot = from ?? stateRef.current.snapshot;
@@ -55,6 +78,7 @@ export function createVoiceActions(ctx: ActionContext) {
       });
       voice.setDeafened(deafened);
       if (startMuted) emitVoiceState(true, deafened);
+      if (canSpeak && !returning) void playEntrance(snapshot.space.id);
       return true;
     } catch (err) {
       dispatch({ type: 'voice:self', patch: { ...IDLE_VOICE, error: describeMediaError(err) } });
@@ -93,13 +117,13 @@ export function createVoiceActions(ctx: ActionContext) {
     const socket = socketRef.current;
     if (!socket) return false;
     const viewing = stateRef.current.snapshot;
-    if (viewing?.space.id === spaceId) return joinVoice(channelId, { from: viewing, muted, deafened });
+    if (viewing?.space.id === spaceId) return joinVoice(channelId, { from: viewing, muted, deafened, returning: true });
 
     // A chamada é de outro espaço que o aberto: pega o retrato dele só para entrar e depois devolve o espaço que estava aberto
     // (abrir um espaço no servidor troca as salas que o socket escuta).
     const res = await settle<Ack<SpaceSnapshot>>(socket.timeout(15_000).emitWithAck('space:join', spaceId));
     if (!res.ok) return false;
-    const joined = await joinVoice(channelId, { from: res.data, muted, deafened });
+    const joined = await joinVoice(channelId, { from: res.data, muted, deafened, returning: true });
     const active = stateRef.current.activeSpaceId;
     if (active) await settle(socket.timeout(15_000).emitWithAck('space:join', active));
     return joined;
@@ -278,6 +302,10 @@ export function createVoiceActions(ctx: ActionContext) {
       voice.setMuted(held);
       dispatch({ type: 'voice:self', patch: { muted: held } });
       emitVoiceState(held, myVoice.deafened);
+    },
+
+    pushToTalk(held) {
+      voiceRef.current?.setTalking(held);
     },
 
     toggleMute() {

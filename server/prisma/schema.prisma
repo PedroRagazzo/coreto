@@ -26,6 +26,8 @@ model User {
   displayName   String               @db.VarChar(32)
   /// Apelido: aparece no lugar do nome da conta, que continua sendo o de entrar (`loginName`). Nulo = sem apelido.
   nickname      String?              @db.VarChar(32)
+  /// Recado: a frase curta embaixo do nome ("volto às 20h"). Nulo = sem recado.
+  note          String?              @db.VarChar(60)
   /// Nome em minúsculas usado no login; único. Nulo nas contas de antes do PIN.
   loginName     String?              @unique @db.VarChar(32)
   /// "sal:hash" (scrypt, hex) do PIN de 4 dígitos. Nulo = ninguém entra por nome e PIN (robôs, contas antigas).

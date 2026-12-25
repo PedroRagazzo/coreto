@@ -93,6 +93,9 @@ export function VoiceVideoSettings() {
         hint="Clique em Testar e fale: a barra mostra o que o microfone capta. Com a detecção automática desligada, só passa o que ultrapassa a marca."
       >
         <MicTest prefs={prefs} onChange={setVoice} />
+        <p className="mt-4 text-sm text-faint">
+          Prefere apertar uma tecla para falar? Grave uma em Atalhos, Apertar para falar.
+        </p>
       </SettingsGroup>
 
       <SettingsGroup title="Processamento de voz" hint="Valem na hora, inclusive no meio de uma chamada.">

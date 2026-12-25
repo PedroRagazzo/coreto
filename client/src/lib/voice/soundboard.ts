@@ -30,9 +30,9 @@ export class SoundBoard {
 
   /**
    * Toca um som do quadro de som para a chamada toda, inclusive para você. `load` busca os bytes na primeira vez;
-   * depois o som decodificado fica guardado. Resolve quando o som começa a tocar.
+   * depois o som decodificado fica guardado. Resolve quando o som começa a tocar. `maxSeconds` corta os mais longos.
    */
-  async play(id: Id, load: () => Promise<ArrayBuffer>, volume: number): Promise<void> {
+  async play(id: Id, load: () => Promise<ArrayBuffer>, volume: number, maxSeconds?: number): Promise<void> {
     const mic = this.host.mic();
     if (!mic || !this.host.inCall()) throw new Error('Entre em um canal de voz para usar o quadro de som.');
     if (this.host.deafened()) throw new Error('Ative o som para usar o quadro de som.');
@@ -57,7 +57,7 @@ export class SoundBoard {
       this.stops.delete(stop);
       this.count = Math.max(0, this.count - 1);
       if (this.host.mic() === mic) this.host.changed();
-    });
+    }, maxSeconds);
     this.stops.add(stop);
   }
 

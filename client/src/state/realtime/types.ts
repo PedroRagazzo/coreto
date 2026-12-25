@@ -96,6 +96,7 @@ export type Action =
   | { type: 'presence'; userId: Id; status: PresenceStatus }
   | { type: 'user:avatar'; userId: Id; avatarId: Id | null }
   | { type: 'user:renamed'; userId: Id; displayName: string }
+  | { type: 'user:noted'; userId: Id; note: string | null }
   | { type: 'member:joined'; member: Member; user: User }
   | { type: 'member:updated'; member: Member }
   | { type: 'voice:update'; channelId: Id; participants: VoiceParticipant[] }
@@ -179,6 +180,8 @@ export interface RealtimeActions {
   setAvatar(file: File | null): Promise<string | null>;
   /** Troca o apelido (vazio tira). Devolve o motivo de não ter dado, ou `null`. */
   setNickname(name: string): Promise<string | null>;
+  /** Troca o recado embaixo do seu nome (vazio tira). Devolve o motivo de não ter dado, ou `null`. */
+  setNote(note: string): Promise<string | null>;
   /** Troca o PIN da conta (o de agora é conferido). Os outros aparelhos saem da conta. Devolve o motivo de não ter dado, ou `null`. */
   changePin(currentPin: string, newPin: string): Promise<string | null>;
   /** Sai da conta: acaba a sessão e volta para a tela de entrar. Devolve o motivo de não ter dado, ou `null`. */
@@ -236,6 +239,8 @@ export interface RealtimeActions {
   toggleMute(): void;
   /** Mutar enquanto segura: `true` ao apertar, `false` ao soltar (volta como estava). */
   holdMute(held: boolean): void;
+  /** Apertar para falar: `true` ao apertar (abre o microfone), `false` ao soltar. */
+  pushToTalk(held: boolean): void;
   toggleDeafen(): void;
   /** Fecha o microfone de outra pessoa da sua chamada. */
   muteParticipant(userId: Id): void;

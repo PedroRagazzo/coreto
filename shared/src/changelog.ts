@@ -22,6 +22,24 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-24-6',
+    title: 'Som de entrada, apertar para falar e recado',
+    items: [
+      {
+        title: 'Chegue com estilo',
+        text: 'No quadro de som, clique na porta de um som para ele tocar para todos quando você entrar numa chamada. Toca no máximo 6 segundos, e no máximo uma vez por minuto.',
+      },
+      {
+        title: 'Apertar para falar',
+        text: 'Em Configurações, Atalhos, grave uma tecla em "Apertar para falar": o microfone só abre enquanto você a segura. No app de desktop 0.8.0 vale dentro dos jogos. Para voltar ao normal, remova o atalho.',
+      },
+      {
+        title: 'Recado no perfil',
+        text: 'Em Configurações, Perfil, escreva uma frase curta, como "volto às 20h". Ela aparece embaixo do seu nome até você tirar.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-5',
     title: 'Transmissão em janelinha',
     items: [

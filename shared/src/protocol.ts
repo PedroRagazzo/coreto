@@ -326,6 +326,8 @@ export interface ClientToServerEvents {
    * Responde com o nome que ficou à mostra.
    */
   'account:rename': (req: { name: string }, ack: (res: Ack<{ displayName: string }>) => void) => void;
+  /** Troca o recado embaixo do próprio nome; vazio tira. Responde com o que ficou. */
+  'account:note': (req: { note: string }, ack: (res: Ack<{ note: string | null }>) => void) => void;
   /**
    * Troca o PIN da própria conta, conferindo o de agora. Quem errou o PIN de agora entra na mesma contagem de erros do
    * login. Ao trocar, as outras sessões da conta (outros aparelhos e navegadores) acabam: só esta continua aberta.
@@ -435,6 +437,8 @@ export interface ServerToClientEvents {
   'user:updated': (payload: { userId: Id; avatarId: Id | null }) => void;
   /** Alguém trocou o apelido (ou o tirou, e voltou o nome da conta): é o nome que passa a aparecer. */
   'user:renamed': (payload: { userId: Id; displayName: string }) => void;
+  /** Alguém trocou ou tirou (nulo) o recado. */
+  'user:noted': (payload: { userId: Id; note: string | null }) => void;
   'member:joined': (payload: { member: Member; user: User }) => void;
   /** A etiqueta de um membro mudou. */
   'member:updated': (payload: { member: Member }) => void;

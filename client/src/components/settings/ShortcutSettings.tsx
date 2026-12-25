@@ -23,6 +23,10 @@ const ROWS: { action: KeybindAction; description: string }[] = [
     action: 'holdMute',
     description: 'Fecha o seu microfone só enquanto você segura o botão ou a tecla. Ao soltar, ele volta como estava.',
   },
+  {
+    action: 'pushToTalk',
+    description: 'Com uma tecla gravada, o seu microfone fica fechado e só abre enquanto você a segura. Remova o atalho para voltar ao normal.',
+  },
   { action: 'deafen', description: 'Liga e desliga o som da chamada (desativar o som também muta o microfone).' },
   { action: 'stopSounds', description: 'Corta na hora os sons do quadro de som que você está tocando (o mesmo que o botão Parar).' },
 ];
@@ -62,7 +66,8 @@ export function ShortcutSettings() {
           keys={keybinds[action]}
           global={canGlobal ? (status[keybindActionName(action)] ?? 'off') : null}
           watcher={watcher}
-          needsNewApp={!desktop?.onShortcutRelease && (action === 'holdMute' || usesMouse(keybinds[action] ?? []))}
+          needsNewApp={!desktop?.onShortcutRelease && (action === 'holdMute' || action === 'pushToTalk' || usesMouse(keybinds[action] ?? []))}
+          unused={action === 'holdMute' && keybinds.pushToTalk ? 'Não vale enquanto o Apertar para falar tem uma tecla gravada.' : null}
           onChange={(keys) => setBind(action, keys)}
         />
       ))}
@@ -101,6 +106,7 @@ function KeybindRow({
   global,
   watcher,
   needsNewApp,
+  unused,
   onChange,
 }: {
   label: string;
@@ -110,6 +116,8 @@ function KeybindRow({
   watcher: boolean;
   /** O app instalado ainda não lê o mouse nem avisa quando o atalho é solto. */
   needsNewApp: boolean;
+  /** Por que este atalho está gravado mas não vale agora. */
+  unused: string | null;
   onChange: (keys: string[] | null) => void;
 }) {
   const [hint, setHint] = useState<string | null>(null);
@@ -128,7 +136,7 @@ function KeybindRow({
     : keys
       ? formatKeybind(keys)
       : 'Sem atalho';
-  const note = !recording && keys ? globalNote(keys, global, watcher, needsNewApp) : null;
+  const note = !recording && keys ? unused ?? globalNote(keys, global, watcher, needsNewApp) : null;
 
   return (
     <div className="border-b border-line py-3 first:pt-0 last:border-0">

@@ -1,7 +1,7 @@
 import type { SoundClip } from '@shared/models';
 import { cleanSoundEmoji, cleanSoundName, MAX_SOUND_BYTES, MAX_SOUND_NAME, MAX_SOUNDS_PER_SPACE } from '@shared/sounds';
 import { encodeWav, isWhole, maxCutSeconds, wavSize, type Selection } from '@shared/trim';
-import { Check, Keyboard, Music2, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
+import { Check, DoorOpen, Keyboard, Music2, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { assignKeybind, formatKeybind, takenNote, type KeybindTarget } from '../lib/keybinds';
 import { SOUND_GAIN_RANGE } from '../lib/settings';
@@ -54,6 +54,7 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
   const { settings, update } = useSettings();
   const binds = settings.soundKeybinds;
   const gains = settings.soundVolumes;
+  const entrance = spaceId ? settings.entranceSounds[spaceId] : undefined;
   /** O som cujo volume está sendo ajustado agora. */
   const [adjusting, setAdjusting] = useState<string | null>(null);
   /** O som cujo atalho está sendo gravado agora (ou `STOP_TARGET`). */
@@ -104,6 +105,17 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
     });
   }
 
+  /** Escolhe (ou tira, no mesmo) o som que toca quando você entra numa chamada deste espaço. */
+  function toggleEntrance(clipId: string) {
+    if (!spaceId) return;
+    update((s) => {
+      const next = { ...s.entranceSounds };
+      if (next[spaceId] === clipId) delete next[spaceId];
+      else next[spaceId] = clipId;
+      return { ...s, entranceSounds: next };
+    });
+  }
+
   /** O som saiu do quadro: o atalho e o volume dele não servem mais. */
   function forget(clipId: string) {
     update((s) => {
@@ -111,7 +123,8 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
       const volumes = { ...s.soundVolumes };
       delete keybinds[clipId];
       delete volumes[clipId];
-      return { ...s, soundKeybinds: keybinds, soundVolumes: volumes };
+      const entranceSounds = Object.fromEntries(Object.entries(s.entranceSounds).filter(([, id]) => id !== clipId));
+      return { ...s, soundKeybinds: keybinds, soundVolumes: volumes, entranceSounds };
     });
   }
 
@@ -137,6 +150,8 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
                 onRecord={() => record(clip.id)}
                 onClearBind={() => setBind(clip.id, null)}
                 onForget={() => forget(clip.id)}
+                entrance={entrance === clip.id}
+                onEntrance={() => toggleEntrance(clip.id)}
                 gain={gains[clip.id] ?? 1}
                 adjusting={adjusting === clip.id}
                 onAdjust={() => setAdjusting((current) => (current === clip.id ? null : clip.id))}
@@ -147,7 +162,8 @@ export function SoundboardDialog({ onClose }: { onClose: () => void }) {
       )}
       {clips.length > 0 && (
         <p className="mt-2 text-xs text-faint">
-          Em cada som, o ícone de teclado cria um atalho para tocá-lo sem abrir o quadro, e o de volume acerta o quanto ele toca (só vale neste aparelho).
+          Em cada som, o ícone de teclado cria um atalho para tocá-lo sem abrir o quadro, o de volume acerta o quanto ele toca e a porta faz dele o seu som de entrada: toca
+          para todos quando você entra numa chamada (até 6 segundos). Tudo isso vale só neste aparelho.
         </p>
       )}
 
@@ -242,6 +258,8 @@ function ClipButton({
   onRecord,
   onClearBind,
   onForget,
+  entrance,
+  onEntrance,
   gain,
   adjusting,
   onAdjust,
@@ -261,6 +279,9 @@ function ClipButton({
   onClearBind: () => void;
   /** O som foi removido do quadro. */
   onForget: () => void;
+  /** É o seu som de entrada neste espaço. */
+  entrance: boolean;
+  onEntrance: () => void;
   /** O volume deste som (1 = como veio). */
   gain: number;
   /** Está ajustando o volume deste som agora. */
@@ -312,8 +333,13 @@ function ClipButton({
         >
           {clip.emoji ? <span className="text-xl leading-none">{clip.emoji}</span> : <Music2 size={18} className="text-muted" aria-hidden />}
           <span className="w-full truncate text-xs font-medium">{recording ? (held.length ? formatKeybind(held) : 'Aperte as teclas…') : clip.name}</span>
-          {(bind || gain !== 1) && !recording && (
+          {(bind || gain !== 1 || entrance) && !recording && (
             <span className="flex items-center gap-1">
+              {entrance && (
+                <span className="flex items-center rounded bg-black/30 px-1.5 py-0.5 text-accent-text" title="Seu som de entrada">
+                  <DoorOpen size={12} aria-hidden />
+                </span>
+              )}
               {bind && (
                 <span className="flex items-center gap-1 rounded bg-black/30 px-1.5 text-[10px] leading-4 font-semibold text-muted">
                   <Keyboard size={10} aria-hidden />
@@ -330,7 +356,7 @@ function ClipButton({
           )}
         </button>
       )}
-      <div className={`absolute top-0.5 right-0.5 flex ${adjusting ? '' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100'}`}>
+      <div className={`absolute top-0.5 right-0.5 flex rounded ${adjusting ? '' : 'bg-elevated opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100'}`}>
         <button
           type="button"
           onClick={onAdjust}
@@ -350,6 +376,16 @@ function ClipButton({
               className={iconButton}
             >
               <Keyboard size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={onEntrance}
+              aria-pressed={entrance}
+              aria-label={`Usar ${clip.name} como som de entrada`}
+              title={entrance ? 'Deixar de ser o seu som de entrada' : 'Usar como som de entrada'}
+              className={`${iconButton} ${entrance ? 'text-accent-text' : ''}`}
+            >
+              <DoorOpen size={12} />
             </button>
             {bind && !recording && (
               <button type="button" onClick={onClearBind} aria-label={`Remover o atalho do som ${clip.name}`} title="Remover o atalho" className={iconButton}>

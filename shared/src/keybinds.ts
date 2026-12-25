@@ -7,8 +7,8 @@
 // Shift, Ctrl, Alt e Win valem pelos dois lados do teclado: guardamos só "Shift",
 // "Ctrl", "Alt" e "Meta".
 
-/** `holdMute` é o único que vale enquanto está apertado: os outros disparam ao apertar. */
-export type KeybindAction = 'mute' | 'holdMute' | 'deafen' | 'stopSounds';
+/** `holdMute` e `pushToTalk` valem enquanto estão apertados: os outros disparam ao apertar. */
+export type KeybindAction = 'mute' | 'holdMute' | 'pushToTalk' | 'deafen' | 'stopSounds';
 
 const MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Meta'] as const;
 
@@ -170,9 +170,12 @@ export const STOP_SOUNDS_ACTION = 'snd99';
 
 /**
  * O nome de cada ação das configurações para o app de desktop e para o estado dos atalhos. O "holdMute" só pode ir para um app
- * que avisa quando o atalho é solto (0.8.0 em diante).
+ * que avisa quando o atalho é solto (0.8.0 em diante). O de apertar para falar vai com esse mesmo nome, o único que o app
+ * avisa ao soltar: assim vale nos jogos sem uma versão nova do app. Os dois não valem juntos (com o microfone fechado até
+ * apertar, não há o que mutar segurando).
  */
-export const keybindActionName = (action: KeybindAction): string => (action === 'stopSounds' ? STOP_SOUNDS_ACTION : action);
+export const keybindActionName = (action: KeybindAction): string =>
+  action === 'stopSounds' ? STOP_SOUNDS_ACTION : action === 'pushToTalk' ? 'holdMute' : action;
 
 /** De quem é um atalho: uma ação das configurações ou um som do quadro (pelo id). */
 export type KeybindTarget = { action: KeybindAction } | { sound: string };

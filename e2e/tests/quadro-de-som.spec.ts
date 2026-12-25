@@ -330,3 +330,51 @@ test.describe('cortar o áudio antes de enviar', () => {
     await context.close();
   });
 });
+
+test.describe('som de entrada', () => {
+  test('o som escolhido toca para a sala quando a pessoa entra, no máximo 6 s, e não ao voltar de uma recarga', async ({ browser }) => {
+    test.setTimeout(75_000);
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    const { page } = bruno;
+    await bruno.context.addInitScript(TRACK_OWN_SOUNDS);
+    await page.reload();
+    await joinCall(ana.page);
+    await joinCall(page);
+    await page.getByRole('button', { name: 'Quadro de som' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quadro de som' });
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'fanfarra.wav', mimeType: 'audio/wav', buffer: leftToneWav(20, 1500) });
+    await dialog.getByRole('textbox', { name: 'Nome do som' }).fill('Fanfarra');
+    await dialog.getByRole('button', { name: 'Acrescentar' }).click();
+    const clip = dialog.getByRole('listitem').filter({ hasText: 'Fanfarra' });
+    await clip.hover();
+    const door = clip.getByRole('button', { name: 'Usar Fanfarra como som de entrada' });
+    await door.click();
+    await expect(door).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Fechar' }).click();
+
+    // Voltar sozinho de uma recarga não é chegar: fica em silêncio.
+    await page.reload();
+    await expect(page.getByText('Voz conectada')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(2_500);
+    expect(await ownSoundsHeard(page)).toBe(0);
+
+    // Sair e entrar toca, e a Ana ouve.
+    await page.getByRole('button', { name: 'Sair da chamada' }).click();
+    await joinCall(page);
+    const enteredAt = Date.now();
+    const heard = async () => (await receivedToneLevels(ana.page, 1500)).left;
+    await expect.poll(heard, { timeout: 6_000 }).toBeGreaterThan(-30);
+    expect(await ownSoundsHeard(page)).toBe(1);
+    // O arquivo tem 20 s, mas para no sexto.
+    await page.waitForTimeout(Math.max(0, 11_500 - (Date.now() - enteredAt)));
+    expect(await heard()).toBeLessThan(-45); // o bipe do microfone falso chega perto de -60
+
+    // Entrar de novo logo em seguida não repete.
+    await page.getByRole('button', { name: 'Sair da chamada' }).click();
+    await joinCall(page);
+    await page.waitForTimeout(2_500);
+    expect(await ownSoundsHeard(page)).toBe(1);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+});

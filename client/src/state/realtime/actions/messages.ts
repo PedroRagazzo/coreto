@@ -154,6 +154,10 @@ export function createMessageActions(ctx: ActionContext, loadHistory: (channelId
       }
     },
 
+    setNote(note) {
+      return ask(ctx, (socket) => socket.timeout(10_000).emitWithAck('account:note', { note }));
+    },
+
     changePin(currentPin, newPin) {
       return ask(ctx, (socket) => socket.timeout(10_000).emitWithAck('account:change-pin', { currentPin, newPin }));
     },

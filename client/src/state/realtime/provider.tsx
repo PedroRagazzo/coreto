@@ -56,9 +56,13 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
   const identityRef = useRef(identity);
   identityRef.current = identity;
 
+  const { settings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   // Tudo aqui é estável (o `dispatch` e as referências), então as ações são criadas uma vez só.
   const ctx = useMemo<ActionContext>(
-    () => ({ dispatch, stateRef, socketRef, voiceRef, identityRef, lastTypingRef, previewsAskedRef, onSessionInvalidRef }),
+    () => ({ dispatch, stateRef, socketRef, voiceRef, identityRef, settingsRef, lastTypingRef, previewsAskedRef, onSessionInvalidRef }),
     [dispatch],
   );
   const actions = useMemo(() => createActions(ctx), [ctx]);
@@ -69,12 +73,11 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
     [identity, ctx, actions, live],
   );
 
-  const { settings } = useSettings();
   notificationPrefsRef.current = settings.notifications;
 
   useReadTracking(state, ctx);
   useUnreadTitle(state, settings.notifications.mutedChannels);
-  useVoiceSync(state, ctx, settings.voice, identity);
+  useVoiceSync(state, ctx, settings.voice, settings.keybinds.pushToTalk !== null, identity);
 
   const value = useMemo(() => ({ state, actions }), [state, actions]);
   return (

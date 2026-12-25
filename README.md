@@ -450,6 +450,21 @@ A foto fica no banco (tabela `Avatar`), então entra no backup diário, e é apa
   O id muda a cada troca, então o navegador pode guardar a imagem para sempre.
 - Evento `user:updated` para quem divide um espaço ou uma conversa com a pessoa.
 
+## Recado
+
+Em Configurações, Perfil, cada pessoa pode deixar uma frase de até 60 letras que aparece embaixo do nome na lista de membros e nas
+mensagens diretas (coluna `User.note`, evento `account:note`, aviso `user:noted`). Fica até ser trocada ou tirada.
+
+## Som de entrada e apertar para falar
+
+- **Som de entrada.** No quadro de som, a porta de cada som o escolhe para tocar quando a pessoa entra numa chamada daquele
+  espaço (`settings.entranceSounds`, só no aparelho). Sai pelo microfone, como os outros sons do quadro, depois que as conexões
+  com a sala abrem (até 4 s de espera), por no máximo 6 s e uma vez por minuto. Voltar de uma queda ou de uma atualização não toca.
+- **Apertar para falar.** Com uma combinação em `keybinds.pushToTalk`, o microfone fica fechado e abre só enquanto ela está apertada
+  (e 200 ms depois de soltar, para não cortar o fim da frase). Os outros não veem a pessoa como mutada. O app de desktop recebe
+  esse atalho com o nome `holdMute`, o único que ele avisa ao soltar, então funciona nos jogos desde a 0.8.0; por isso "Mutar
+  enquanto segura" não vale ao mesmo tempo.
+
 ## Apelido
 
 Em Configurações, Perfil, cada pessoa pode ter um apelido: o nome que os outros veem no lugar do nome da conta. O nome da

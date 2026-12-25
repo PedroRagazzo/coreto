@@ -2,7 +2,9 @@ import { AudioLines, Eye, Headphones, HeadphoneOff, Mic, MicOff, MonitorUp, Moni
 import type { Id } from '@shared/models';
 import type { MusicState } from '@shared/protocol';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { formatKeybind } from '../lib/keybinds';
 import { useRealtime } from '../state/realtime';
+import { useSettings } from '../state/settings';
 import { MusicDialog, skipText, useMusic } from './MusicDialog';
 import { SoundboardDialog } from './SoundboardDialog';
 import { loadScreenOptions } from './ScreenQualityFields';
@@ -55,6 +57,7 @@ export function VoiceStatusBar() {
   const [musicOpen, setMusicOpen] = useState(false);
   const [soundsOpen, setSoundsOpen] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
+  const { pushToTalk } = useSettings().settings.keybinds;
   const music = useMusic();
   const voice = state.myVoice;
   const me = state.me?.id;
@@ -89,6 +92,9 @@ export function VoiceStatusBar() {
             <p className="truncate text-xs text-muted">
               {voice.channelName} / {voice.spaceName}
             </p>
+          )}
+          {voice.channelId && pushToTalk && !voice.muted && (
+            <p className="mt-0.5 truncate text-xs text-accent-text">Segure {formatKeybind(pushToTalk)} para falar</p>
           )}
         </div>
 

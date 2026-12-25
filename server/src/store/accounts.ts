@@ -1,7 +1,7 @@
 // As contas: entrar com nome e PIN, sessões, apelido e as contas dos robôs.
 
 import type { Id, User } from '../../../shared/src/models.js';
-import { loginKey, normalizeDisplayName } from '../../../shared/src/names.js';
+import { loginKey, normalizeDisplayName, normalizeNote } from '../../../shared/src/names.js';
 import { hashPin, newSessionToken, verifyPin } from '../auth.js';
 import { hashToken, type Db } from '../db/client.js';
 import { toUser } from '../db/mappers.js';
@@ -87,6 +87,15 @@ export class AccountStore {
     await this.db.user.update({ where: { id: userId }, data: { nickname } });
     user.displayName = shown;
     return { ok: true, displayName: shown };
+  }
+
+  /** Troca (ou tira, se vazio) o recado embaixo do nome. Devolve o que ficou. */
+  async setNote(userId: Id, raw: string): Promise<string | null> {
+    const note = normalizeNote(raw);
+    await this.db.user.update({ where: { id: userId }, data: { note } });
+    const user = this.users.get(userId);
+    if (user) user.note = note;
+    return note;
   }
 
   /**

@@ -250,4 +250,105 @@ test.describe('atalhos de teclado', () => {
     expect(await asked()).not.toHaveProperty('holdMute');
     await bruno.context.close();
   });
+
+  test('apertar para falar: o microfone só abre com a tecla apertada, sem a pessoa aparecer mutada', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    const { page } = bruno;
+    await joinCall(ana.page);
+    await joinCall(page);
+    /** O microfone do Bruno está aberto para quem está na chamada? */
+    const sending = () =>
+      page.evaluate(() =>
+        (window as unknown as { __peers: RTCPeerConnection[] }).__peers
+          .filter((pc) => pc.connectionState === 'connected')
+          .some((pc) => pc.getSenders().some((sender) => sender.track?.kind === 'audio' && sender.track.enabled)),
+      );
+    await expect.poll(sending).toBe(true);
+
+    await page.getByRole('button', { name: 'Configurações' }).first().click();
+    await page.getByRole('button', { name: 'Atalhos', exact: true }).click();
+    const row = page.locator('div.border-b', { hasText: 'Apertar para falar' }).last();
+    await row.getByRole('button', { name: 'Gravar' }).click();
+    await page.keyboard.press('KeyV');
+    await expect(row).toContainText('V');
+    await expect.poll(sending).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText('Segure V para falar')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Desativar microfone', exact: true }).first().focus();
+    await page.keyboard.down('KeyV');
+    await expect.poll(sending).toBe(true);
+    await page.keyboard.up('KeyV');
+    await expect.poll(sending).toBe(false);
+    await expect(ana.page.getByRole('list', { name: 'Pessoas na chamada' }).getByLabel('Microfone desativado')).toHaveCount(0);
+
+    // Mutado, a tecla não abre; e a tecla digitada na conversa é texto.
+    await page.getByRole('button', { name: 'Desativar microfone', exact: true }).first().click();
+    await page.keyboard.down('KeyV');
+    await page.waitForTimeout(300);
+    expect(await sending()).toBe(false);
+    await page.keyboard.up('KeyV');
+    await page.getByRole('button', { name: 'Ativar microfone', exact: true }).first().click();
+    await page.getByRole('button', { name: 'geral', exact: true }).click();
+    const box = page.getByRole('textbox', { name: /^Mensagem para / });
+    await box.focus();
+    await page.keyboard.down('KeyV');
+    await page.waitForTimeout(300);
+    expect(await sending()).toBe(false);
+    await page.keyboard.up('KeyV');
+    await expect(box).toHaveValue('v');
+
+    // Perdendo o foco com a tecla apertada, o microfone fecha.
+    await box.blur();
+    await page.keyboard.down('KeyV');
+    await expect.poll(sending).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect.poll(sending).toBe(false);
+    await page.keyboard.up('KeyV');
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
+  test('apertar para falar vale fora do Coreto pelo app de desktop já instalado, no lugar de mutar enquanto segura', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    const { page } = bruno;
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      w.__asked = {};
+      w.coretoDesktop = {
+        version: '0.8.0',
+        platform: 'win32',
+        getUpdateState: async () => ({ status: 'latest' }),
+        onUpdateState: () => () => {},
+        getOpenAtLogin: async () => null,
+        setKeyBinds: async (binds: Record<string, { spec: string | null }>) => {
+          w.__asked = binds;
+          return Object.fromEntries(Object.entries(binds).map(([name, bind]) => [name, bind.spec ? 'watcher' : 'off']));
+        },
+        onShortcut: (listener: unknown) => ((w.__press = listener), () => {}),
+        onShortcutRelease: (listener: unknown) => ((w.__release = listener), () => {}),
+      };
+      localStorage.setItem('coreto.settings', JSON.stringify({ keybinds: { holdMute: ['Mouse4'], pushToTalk: ['KeyV'] } }));
+    });
+    await page.reload();
+    await joinCall(ana.page);
+    await joinCall(page);
+    // O app só conhece "holdMute": é com esse nome que vai a tecla de falar.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __asked: Record<string, { spec: string | null }> }).__asked.holdMute?.spec)).toBe('2F');
+    const sending = () =>
+      page.evaluate(() =>
+        (window as unknown as { __peers: RTCPeerConnection[] }).__peers.some(
+          (pc) => pc.connectionState === 'connected' && pc.getSenders().some((sender) => sender.track?.kind === 'audio' && sender.track.enabled),
+        ),
+      );
+    expect(await sending()).toBe(false);
+    await page.evaluate(() => (window as unknown as { __press: (a: string) => void }).__press('holdMute'));
+    await expect.poll(sending).toBe(true);
+    await expect(page.getByRole('button', { name: 'Desativar microfone', exact: true }).first()).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __release: (a: string) => void }).__release('holdMute'));
+    await expect.poll(sending).toBe(false);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
 });

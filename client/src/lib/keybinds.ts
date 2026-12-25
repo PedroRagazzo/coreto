@@ -9,6 +9,7 @@ export * from '@shared/keybinds';
 export const KEYBIND_ACTION_LABELS: Record<KeybindAction, string> = {
   mute: 'Ativar/desativar microfone',
   holdMute: 'Mutar enquanto segura',
+  pushToTalk: 'Apertar para falar',
   deafen: 'Ativar/desativar som',
   stopSounds: 'Parar os sons',
 };

@@ -1,4 +1,4 @@
-import { MAX_DISPLAY_NAME, normalizeDisplayName } from '@shared/names';
+import { MAX_DISPLAY_NAME, MAX_NOTE, normalizeDisplayName, normalizeNote } from '@shared/names';
 import { useRef, useState, type FormEvent } from 'react';
 import { useRealtime } from '../../state/realtime';
 import { Avatar } from '../Avatar';
@@ -8,6 +8,7 @@ export function ProfileSettings() {
   return (
     <>
       <NicknameSettings />
+      <NoteSettings />
       <PhotoSettings />
     </>
   );
@@ -95,6 +96,65 @@ function NicknameSettings() {
       {saved && (
         <p role="status" className="mt-3 text-sm text-muted">
           Pronto, é assim que você aparece agora.
+        </p>
+      )}
+    </SettingsGroup>
+  );
+}
+
+/** O recado: a frase curta que os outros veem embaixo do seu nome. */
+function NoteSettings() {
+  const { state, actions } = useRealtime();
+  // `null`: o campo mostra o recado de agora.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const me = state.me;
+  if (!me) return null;
+
+  const value = draft ?? me.note ?? '';
+  const unchanged = normalizeNote(value) === me.note;
+
+  const save = async (note: string) => {
+    setBusy(true);
+    const failure = await actions.setNote(note);
+    setBusy(false);
+    setError(failure);
+    if (!failure) setDraft(null);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!busy && !unchanged) void save(value);
+  };
+
+  return (
+    <SettingsGroup title="Recado" hint="Uma frase curta que todo mundo vê embaixo do seu nome. Fica até você trocar ou tirar.">
+      <form onSubmit={submit} className="flex flex-wrap items-center gap-3">
+        <input
+          value={value}
+          maxLength={MAX_NOTE}
+          autoComplete="off"
+          aria-label="Recado"
+          placeholder="Volto às 20h"
+          onChange={(e) => setDraft(e.target.value)}
+          className="min-w-56 flex-1 rounded-md bg-rail px-3 py-2.5 text-fg outline-none focus:ring-2 focus:ring-accent"
+        />
+        <button
+          type="submit"
+          disabled={busy || unchanged}
+          className="rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-strong disabled:opacity-50"
+        >
+          {busy ? 'Salvando…' : 'Salvar recado'}
+        </button>
+        {me.note && (
+          <button type="button" disabled={busy} onClick={() => void save('')} className="rounded-md px-4 py-2.5 text-sm font-medium text-muted hover:text-fg disabled:opacity-50">
+            Tirar recado
+          </button>
+        )}
+      </form>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-dnd">
+          {error}
         </p>
       )}
     </SettingsGroup>

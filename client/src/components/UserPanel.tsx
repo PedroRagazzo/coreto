@@ -42,7 +42,7 @@ export function UserPanel() {
         <Avatar name={me.displayName} color={me.avatarColor} image={me.avatarId} status={me.status} size="sm" ringClass="border-rail" />
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold">{me.displayName}</span>
-          <span className="block truncate text-xs text-muted">{STATUS_LABEL[me.status]}</span>
+          <span className="block truncate text-xs text-muted">{me.note ?? STATUS_LABEL[me.status]}</span>
         </span>
       </button>
       <button

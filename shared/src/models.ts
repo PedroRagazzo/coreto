@@ -10,6 +10,8 @@ export interface User {
   avatarColor: string;
   /** A foto de perfil (muda a cada troca): `GET /avatars/<id>`. Nulo = a letra com a cor. */
   avatarId: Id | null;
+  /** O recado embaixo do nome ("volto às 20h"); nulo = sem recado. */
+  note: string | null;
   status: PresenceStatus;
   isBot: boolean;
 }

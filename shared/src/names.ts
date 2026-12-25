@@ -10,6 +10,13 @@ export function normalizeDisplayName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').slice(0, MAX_DISPLAY_NAME);
 }
 
+export const MAX_NOTE = 60;
+
+/** Recado numa linha só e sem espaços sobrando; vazio vira `null` (sem recado). */
+export function normalizeNote(note: string): string | null {
+  return Array.from(note.trim().replace(/\s+/g, ' ')).slice(0, MAX_NOTE).join('').trim() || null;
+}
+
 /** Chave de login: o nome sem diferença entre maiúsculas e minúsculas ("Ana" e "ana" são a mesma conta). */
 export function loginKey(name: string): string {
   return normalizeDisplayName(name).toLocaleLowerCase('pt-BR');

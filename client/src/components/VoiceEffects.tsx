@@ -100,7 +100,7 @@ const appReadsMouse = Boolean(desktop?.onShortcutRelease);
 /** Com o cursor num campo de texto, o atalho ainda vale? Uma tecla sozinha (ou com Shift) é texto; o mouse não é. */
 const worksWhileTyping = (keys: readonly string[]) => hasCommandModifier(keys) || usesMouse(keys);
 
-/** Um atalho valendo agora: mutar (de vez ou enquanto segura), ensurdecer, parar os sons, ou tocar um som do quadro de som (`clipId`). */
+/** Um atalho valendo agora: mutar (de vez ou enquanto segura), apertar para falar, ensurdecer, parar os sons, ou tocar um som do quadro de som (`clipId`). */
 interface Bind {
   id: string;
   keys: string[];
@@ -111,13 +111,15 @@ interface Bind {
  * Atalhos para mutar o microfone e o som, para tocar os sons do quadro de som e para pará-los. Na janela valem para
  * qualquer combinação. No app de desktop, qualquer combinação (até uma tecla sozinha) vale em qualquer programa,
  * inclusive um jogo em tela cheia; no app antigo, só as que têm Ctrl, Alt, Shift ou Win valem com o Coreto em segundo
- * plano (e só mutar e ensurdecer; os dos sons valem só com o Coreto em foco). Botões do mouse e "mutar enquanto segura"
+ * plano (e só mutar e ensurdecer; os dos sons valem só com o Coreto em foco). Botões do mouse e os de segurar
  * precisam do app 0.8.0 para valer fora do Coreto.
  */
 export function Shortcuts() {
   const { state, actions } = useRealtime();
   const { settings } = useSettings();
-  const { mute, holdMute, deafen, stopSounds } = settings.keybinds;
+  const { mute, pushToTalk, deafen, stopSounds } = settings.keybinds;
+  // Os dois que valem enquanto apertados dividem um lugar: apertando para falar, mutar enquanto segura não tem o que fazer.
+  const holdKeys = pushToTalk ?? settings.keybinds.holdMute;
   const { soundKeybinds, soundVolumes } = settings;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -139,14 +141,14 @@ export function Shortcuts() {
 
   const binds: Bind[] = [
     ...(mute ? [{ id: 'mute', keys: mute }] : []),
-    ...(holdMute ? [{ id: 'holdMute', keys: holdMute }] : []),
+    ...(holdKeys ? [{ id: 'holdMute', keys: holdKeys }] : []),
     ...(deafen ? [{ id: 'deafen', keys: deafen }] : []),
     ...(stopSounds ? [{ id: STOP_SOUNDS_ACTION, keys: stopSounds }] : []),
     ...soundBinds,
   ];
   const bindsKey = binds.map((b) => `${b.id}=${b.keys.join('+')}`).join('|');
-  const latest = useRef({ mute, holdMute, deafen, stopSounds, binds, soundBinds, soundVolumes });
-  latest.current = { mute, holdMute, deafen, stopSounds, binds, soundBinds, soundVolumes };
+  const latest = useRef({ mute, holdKeys, pushToTalk, deafen, stopSounds, binds, soundBinds, soundVolumes });
+  latest.current = { mute, holdKeys, pushToTalk, deafen, stopSounds, binds, soundBinds, soundVolumes };
 
   // Os sons só chegam quando o quadro é aberto: com atalhos guardados, carrega os do espaço que está na tela.
   const spaceId = state.snapshot?.space.id;
@@ -156,9 +158,16 @@ export function Shortcuts() {
     if (hasSoundBinds && spaceId && !loaded) void actions.loadSounds(spaceId);
   }, [actions, hasSoundBinds, spaceId, loaded]);
 
+  /** O atalho de segurar foi apertado ou solto: fala ou muta, conforme qual está gravado. */
+  const hold = useRef((down: boolean) => {
+    const { holdMute, pushToTalk: talk } = actionsRef.current;
+    if (down) return latest.current.pushToTalk ? talk(true) : holdMute(true);
+    talk(false);
+    holdMute(false);
+  });
   const run = useRef((bind: Bind) => {
     if (bind.id === 'mute') return actionsRef.current.toggleMute();
-    if (bind.id === 'holdMute') return actionsRef.current.holdMute(true);
+    if (bind.id === 'holdMute') return hold.current(true);
     if (bind.id === 'deafen') return actionsRef.current.toggleDeafen();
     if (bind.id === STOP_SOUNDS_ACTION) return actionsRef.current.stopSounds();
     // Um som: só com você numa chamada e ouvindo, como os botões do quadro.
@@ -181,7 +190,7 @@ export function Shortcuts() {
     const release = () => {
       if (!holding) return;
       holding = null;
-      actionsRef.current.holdMute(false);
+      hold.current(false);
     };
     /** Apertou uma tecla ou um botão: aciona o atalho completo, se houver. */
     const down = (event: Event, code: string, repeat = false) => {
@@ -246,7 +255,7 @@ export function Shortcuts() {
   // Fora da janela (só no app de desktop).
   useEffect(() => {
     if (!desktop?.setKeyBinds && !desktop?.setGlobalShortcuts) return;
-    const { mute: muteKeys, holdMute: holdKeys, deafen: deafenKeys, stopSounds: stopKeys, soundBinds } = latest.current;
+    const { mute: muteKeys, holdKeys, deafen: deafenKeys, stopSounds: stopKeys, soundBinds } = latest.current;
     // O de parar vai antes dos sons: se passar do limite do app, quem fica de fora é o último som.
     const sounds: Bind[] = [...(stopKeys ? [{ id: STOP_SOUNDS_ACTION, keys: stopKeys }] : []), ...soundBinds];
     const accelerators = { mute: toGlobalAccelerator(muteKeys), deafen: toGlobalAccelerator(deafenKeys) };
@@ -289,13 +298,13 @@ export function Shortcuts() {
       run.current(bind);
     });
     const stopRelease = desktop.onShortcutRelease?.((action) => {
-      if (action === 'holdMute') actionsRef.current.holdMute(false);
+      if (action === 'holdMute') hold.current(false);
     });
     return () => {
       current = false;
       stop?.();
       stopRelease?.();
-      actionsRef.current.holdMute(false); // o app troca os atalhos e não avisa mais que o de antes foi solto
+      hold.current(false); // o app troca os atalhos e não avisa mais que o de antes foi solto
     };
   }, [bindsKey]);
 
