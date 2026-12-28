@@ -57,6 +57,65 @@ test.describe('chamada de voz', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('modo leve: ligado no meio da chamada, a voz continua chegando e o anel de quem fala também; fica guardado', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno');
+    // Guarda os elementos de áudio da página: a voz toca neles, fora da árvore do documento.
+    await ana.page.evaluate(() => {
+      const scope = window as unknown as { __audios: HTMLAudioElement[] };
+      scope.__audios = [];
+      const Original = window.Audio;
+      window.Audio = new Proxy(Original, {
+        construct(target, args: [string?]) {
+          const element = new target(...args);
+          scope.__audios.push(element);
+          return element;
+        },
+      });
+    });
+    /** Quantas vozes tocam direto do fluxo recebido (o caminho do modo leve), com som. */
+    const direct = () =>
+      ana.page.evaluate(() => {
+        const received = ((window as unknown as { __peers: RTCPeerConnection[] }).__peers ?? []).flatMap((pc) => pc.getReceivers().map((r) => r.track));
+        return (window as unknown as { __audios: HTMLAudioElement[] }).__audios.filter(
+          (el) => !el.muted && !el.paused && el.srcObject instanceof MediaStream && el.srcObject.getAudioTracks().some((t) => received.includes(t)),
+        ).length;
+      });
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    const speaking = ana.page.getByRole('list', { name: 'Na sala Sala de estar' }).getByRole('listitem').filter({ hasText: bruno.name });
+    await expect(speaking).toContainText('(falando)', { timeout: 20_000 });
+    expect(await direct()).toBe(0);
+
+    const setLight = async () => {
+      await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
+      await ana.page.getByRole('button', { name: 'Desempenho' }).click();
+      await ana.page.getByRole('switch', { name: 'Modo leve' }).click();
+      await ana.page.keyboard.press('Escape');
+    };
+    await setLight();
+    await expect.poll(direct).toBe(1);
+    const before = await audioBytesReceived(ana.page);
+    await expect.poll(() => audioBytesReceived(ana.page)).toBeGreaterThan(before + 2_000);
+    // O microfone falso apita de tempos em tempos: o anel apaga e acende de novo, medido pelo caminho leve.
+    await expect(speaking).not.toContainText('(falando)', { timeout: 10_000 });
+    await expect(speaking).toContainText('(falando)', { timeout: 10_000 });
+
+    // Desligar volta ao caminho normal, sem sair da chamada.
+    await setLight();
+    await expect.poll(direct).toBe(0);
+    await expect(speaking).toContainText('(falando)', { timeout: 10_000 });
+
+    await setLight();
+    await ana.page.reload();
+    await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
+    await ana.page.getByRole('button', { name: 'Desempenho' }).click();
+    await expect(ana.page.getByRole('switch', { name: 'Modo leve' })).toBeChecked();
+    await ana.page.getByRole('button', { name: 'Voz e vídeo' }).click();
+    await expect(ana.page.getByRole('switch', { name: 'Cancelamento de ruído com IA' })).not.toBeChecked();
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
   test('a voz é codificada a 64 kbps, e não nos 32 kbps do padrão do navegador', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
     const bruno = await openPerson(browser, 'Bruno');

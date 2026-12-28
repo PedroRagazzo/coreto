@@ -2,7 +2,7 @@
 
 import type { IceRecovery } from '@shared/ice-recovery';
 import { codecOrderFor } from '@shared/h264';
-import type { RemoteVoice } from './playback';
+import type { DirectVoice, RemoteVoice } from './playback';
 import type { ScreenShareOptions } from './screen';
 
 export interface Peer {
@@ -13,7 +13,9 @@ export interface Peer {
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
-  voice: RemoteVoice | null;
+  voice: RemoteVoice | DirectVoice | null;
+  /** O microfone da pessoa, como chega: o fluxo e o receptor dele. */
+  voiceSource: { stream: MediaStream; receiver: RTCRtpReceiver } | null;
   /** Seu microfone (e câmera/tela, se houver) já está nesta conexão. */
   sending: boolean;
   /** Ids dos fluxos de câmera e tela do outro lado (sinal `media`). */

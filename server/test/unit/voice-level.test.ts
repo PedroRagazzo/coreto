@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  finalVolume,
   initialLeveler,
   levelerStep,
   LIMIT_HEADROOM,
+  playsDirectly,
   streamLevelerParams,
   rmsDb,
   softLimit,
@@ -137,5 +139,22 @@ describe('softLimitCurve', () => {
     expect(at(-0.25)).toBeCloseTo(-0.25, 3);
     expect(at(2)).toBeCloseTo(softLimit(2), 3);
     expect(Math.max(...curve.map(Math.abs)) * LIMIT_HEADROOM).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('modo leve: por onde a voz toca', () => {
+  const user = (volume: number, muted = false) => ({ volume, muted });
+
+  it('toca direto só no modo leve e sem ninguém acima de 100%', () => {
+    expect(playsDirectly(true, user(1), 1)).toBe(true);
+    expect(playsDirectly(true, user(0.3), 0.5)).toBe(true);
+    expect(playsDirectly(false, user(1), 1)).toBe(false);
+    expect(playsDirectly(true, user(1.5), 1)).toBe(false);
+    expect(playsDirectly(true, user(0.5), 2)).toBe(false);
+  });
+
+  it('o volume final é o da pessoa vezes o geral, e silenciada é zero', () => {
+    expect(finalVolume(user(0.5), 0.5)).toBe(0.25);
+    expect(finalVolume(user(1, true), 1)).toBe(0);
   });
 });

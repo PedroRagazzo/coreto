@@ -807,6 +807,13 @@ O julgamento e o texto ficam em `shared/src/diagnostics.ts` (funções puras, co
 navegador, em `client/src/lib/diagnostics.ts`; o servidor só responde `net:ping` e `net:ice` (os servidores STUN/TURN, sem
 entrar numa sala de voz).
 
+**Modo leve** (Configurações → Desempenho, `lightMode`, guardado no aparelho): para computador fraco. `activeVoicePrefs`
+(`client/src/lib/settings.ts`) passa por cima das escolhas que pesam, sem apagá-las: troca o cancelamento de ruído com IA pelo
+filtro do navegador, assiste às transmissões na versão leve, toca cada voz direto no elemento de áudio (`DirectVoice`; quem está
+acima de 100% segue pelo Web Audio) e lê quem está falando do próprio pacote de áudio (`receiverLevel`). Quem transmite começa em
+720p a 30 quadros, sem a própria prévia. Medido num Ryzen 7 7800X3D, em % de um núcleo, numa chamada de 5 pessoas falando: 32% →
+23%; transmitindo pela malha P2P com um espectador e a janela à vista: 66% → 34%; assistindo a uma: 38% → 28%.
+
 **Consumo do computador** (só no app de desktop, 0.7.7 em diante): para o "o jogo travou com o Coreto aberto". A cada 10 s o
 app anota o processador e a memória do Coreto (separados por programa, tela, vídeo, som e rede), o processador e a memória
 livre do computador, se a janela estava na frente, em segundo plano, minimizada ou na bandeja, e a situação da chamada

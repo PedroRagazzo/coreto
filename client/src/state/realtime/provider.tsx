@@ -13,7 +13,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type
 import type { Id } from '@shared/models';
 import type { Identity } from '../../lib/identity';
 import type { AppSocket } from '../../lib/socket';
-import { DEFAULT_SETTINGS } from '../../lib/settings';
+import { activeVoicePrefs, DEFAULT_SETTINGS } from '../../lib/settings';
 import type { VoiceManager } from '../../lib/voice';
 import { useSettings } from '../settings';
 import { createActions } from './actions';
@@ -77,7 +77,9 @@ export function RealtimeProvider({ identity, onSessionInvalid, children }: Realt
 
   useReadTracking(state, ctx);
   useUnreadTitle(state, settings.notifications.mutedChannels);
-  useVoiceSync(state, ctx, settings.voice, settings.keybinds.pushToTalk !== null, identity);
+  const { voice, lightMode } = settings;
+  const voicePrefs = useMemo(() => activeVoicePrefs({ voice, lightMode }), [voice, lightMode]);
+  useVoiceSync(state, ctx, voicePrefs, settings.keybinds.pushToTalk !== null, identity);
 
   const value = useMemo(() => ({ state, actions }), [state, actions]);
   return (

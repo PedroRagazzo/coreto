@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-28-2',
+    title: 'Modo leve',
+    items: [
+      {
+        title: 'Seu jogo trava com o Coreto aberto?',
+        text: 'Ligue o Modo leve em Configurações → Desempenho: o Coreto passa a usar menos do computador na chamada e, principalmente, quando você transmite a tela.',
+      },
+      {
+        title: 'O que muda',
+        text: 'O filtro de ruído fica mais simples (podem ouvir mais do seu teclado) e as transmissões ficam em qualidade menor. Desligando, tudo volta como estava.',
+      },
+    ],
+  },
+  {
     id: '2026-12-28',
     title: 'Desenhe na transmissão',
     items: [

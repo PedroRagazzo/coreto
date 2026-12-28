@@ -205,6 +205,9 @@ function StreamTile({
   const [hasAudio, setHasAudio] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const stats = useStreamStats(userId, showStats && live, actions.screenStats);
+  // No modo leve a própria prévia não toca: desenhar a sua tela de novo custa, e ela já está na sua frente.
+  const previewOff = isMe && settings.lightMode;
+  const shown = live && !previewOff ? stream : null;
   const hasLight = useHasLightStream(userId, live && !isMe, actions.hasLightStream);
 
   useEffect(() => {
@@ -227,9 +230,9 @@ function StreamTile({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.srcObject = live ? stream : null;
-    if (stream && live) video.play().catch(() => {});
-  }, [stream, live]);
+    video.srcObject = shown;
+    if (shown) video.play().catch(() => {});
+  }, [shown]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === boxRef.current);
@@ -380,10 +383,10 @@ function StreamTile({
           }}
           aria-label={name}
           onResize={(e) => setSize({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-          className={`h-full w-full object-contain ${live && stream ? '' : 'hidden'}`}
+          className={`h-full w-full object-contain ${shown ? '' : 'hidden'}`}
         />
 
-        {live && stream && size && !drawingsHidden && <DrawingLayer streamerId={userId} boxRef={boxRef} image={size} drawing={drawing} />}
+        {shown && size && !drawingsHidden && <DrawingLayer streamerId={userId} boxRef={boxRef} image={size} drawing={drawing} />}
 
         {!live && (
           <div className="flex flex-col items-center gap-3 p-4 text-center">
@@ -395,6 +398,9 @@ function StreamTile({
               Fechar
             </button>
           </div>
+        )}
+        {live && stream && previewOff && (
+          <p className="px-4 text-center text-sm text-muted">Você está transmitindo. A prévia fica desligada no modo leve.</p>
         )}
         {live && !stream && (
           <p className="animate-pulse px-2 text-center text-sm text-muted" role="status">
@@ -479,10 +485,18 @@ function StreamTile({
                 </label>
               )}
               {hasLight && (
-                <label className="flex items-center gap-2 text-sm text-white" title="Leve: imagem menor, para internet fraca. Vale para todas as transmissões que você assistir neste aparelho.">
+                <label
+                  className="flex items-center gap-2 text-sm text-white"
+                  title={
+                    settings.lightMode
+                      ? 'O modo leve está ligado: as transmissões vêm sempre na versão leve.'
+                      : 'Leve: imagem menor, para internet fraca. Vale para todas as transmissões que você assistir neste aparelho.'
+                  }
+                >
                   Qualidade
                   <select
-                    value={settings.voice.lightStreams ? 'light' : 'auto'}
+                    value={settings.lightMode || settings.voice.lightStreams ? 'light' : 'auto'}
+                    disabled={settings.lightMode}
                     onChange={(e) => {
                       const lightStreams = e.target.value === 'light';
                       update((s) => ({ ...s, voice: { ...s.voice, lightStreams } }));

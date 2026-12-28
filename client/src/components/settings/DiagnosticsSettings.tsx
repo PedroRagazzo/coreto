@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { MIC_TEST_MS, runDiagnostics } from '../../lib/diagnostics';
 import { clearDrops, readDrops } from '../../lib/dropLog';
 import { useLiveStores, useRealtime } from '../../state/realtime';
+import { activeVoicePrefs } from '../../lib/settings';
 import { useSettings } from '../../state/settings';
 import { SettingsGroup } from './SettingsModal';
 import { UsageMeter } from './UsageMeter';
@@ -52,7 +53,7 @@ export function DiagnosticsSettings() {
     const quality = live.quality.get();
     try {
       const finished = await runDiagnostics({
-        prefs: settings.voice,
+        prefs: activeVoicePrefs(settings),
         probeServer: actions.probeServer,
         probeIceServers: actions.probeIceServers,
         connectionError,

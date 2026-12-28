@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import type { Identity } from '../../lib/identity';
 import { useWindowActive } from '../../lib/focus';
-import type { VoicePrefs } from '../../lib/settings';
+import type { ActiveVoicePrefs } from '../../lib/settings';
 import { describeMediaError } from '../../lib/voice';
 import type { ActionContext } from './context';
 import type { RealtimeState } from './state';
@@ -44,7 +44,7 @@ export function useUnreadTitle(state: RealtimeState, mutedChannels: string[]): v
 }
 
 /** Mantém a voz em dia com as configurações e com a lista da sala (quem assiste a quem). */
-export function useVoiceSync(state: RealtimeState, { dispatch, socketRef, voiceRef }: ActionContext, voicePrefs: VoicePrefs, pushToTalk: boolean, identity: Identity): void {
+export function useVoiceSync(state: RealtimeState, { dispatch, socketRef, voiceRef }: ActionContext, voicePrefs: ActiveVoicePrefs, pushToTalk: boolean, identity: Identity): void {
   // Configurações de voz e vídeo valem na hora, inclusive no meio da chamada.
   useEffect(() => {
     voiceRef.current

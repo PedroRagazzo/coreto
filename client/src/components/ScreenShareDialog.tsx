@@ -4,6 +4,7 @@ import { desktop } from '../lib/desktop';
 import { nativeScreenSize, probeHardwareH264, widthFor } from '../lib/encoder';
 import { supportsH264, type ScreenShareOptions } from '../lib/voice';
 import { useRealtime } from '../state/realtime';
+import { useSettings } from '../state/settings';
 import { DialogActions, Modal } from './Modal';
 import {
   bestScreenQuality,
@@ -59,10 +60,12 @@ function encoderHint(
 export function ScreenShareDialog({ onClose }: { onClose: () => void }) {
   const { state, actions } = useRealtime();
   const [audio, setAudio] = useState(() => loadScreenOptions().audio);
-  const [resolution, setResolution] = useState<LaunchResolution>(loadLaunchResolution);
+  // No modo leve a janela já abre em 720p e 30 quadros; dá para mudar.
+  const { lightMode } = useSettings().settings;
+  const [resolution, setResolution] = useState<LaunchResolution>(() => (lightMode ? 720 : loadLaunchResolution()));
   const [encoder, setEncoder] = useState<ScreenShareOptions['codec']>(loadLaunchEncoder);
   // Os quadros que a pessoa escolheu; `null` enquanto ela não mexeu: aí vale o padrão (`bestScreenQuality`).
-  const [pickedFrameRate, setPickedFrameRate] = useState<LaunchFrameRate | null>(loadLaunchFrameRate);
+  const [pickedFrameRate, setPickedFrameRate] = useState<LaunchFrameRate | null>(() => (lightMode ? null : loadLaunchFrameRate()));
   // O que o navegador diz da placa de vídeo nessa resolução (`undefined` = ainda conferindo).
   const [support, setSupport] = useState<HardwareSupport | undefined>(undefined);
   useEffect(() => {
@@ -92,7 +95,7 @@ export function ScreenShareDialog({ onClose }: { onClose: () => void }) {
     if (busy) return;
     const options = { ...bestScreenQuality(resolution, encoder), frameRate, audio };
     saveScreenOptions(options);
-    saveLaunchFrameRate(pickedFrameRate);
+    if (!lightMode) saveLaunchFrameRate(pickedFrameRate);
     setBusy(true);
     // Chamado direto do clique: o navegador só abre o seletor de tela a partir de um gesto.
     const err = await actions.startScreenShare(options);

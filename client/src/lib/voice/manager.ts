@@ -16,22 +16,23 @@ import type { ConnectionQuality } from '@shared/connection-quality';
 import { RetryLoop } from '@shared/retry-loop';
 import { withStereoOpus, withVoiceOpus } from '@shared/opus-sdp';
 import { startBitrateKbps, withVideoStartBitrate } from '@shared/video-sdp';
+import { playsDirectly } from '@shared/voice-level';
 import type { Ack, IceServer, SignalPayload, VoiceJoinResult } from '@shared/protocol';
 import { resolutionScale, viewerBitrate } from '@shared/stream-quality';
 import { UploadGovernor } from '@shared/adaptive-upload';
-import { DEFAULT_SETTINGS, DEFAULT_USER_VOLUME, type VoicePrefs } from '../settings';
+import { activeVoicePrefs, DEFAULT_SETTINGS, DEFAULT_USER_VOLUME, type ActiveVoicePrefs } from '../settings';
 import type { SfuSession } from '../sfu';
 import type { AppSocket } from '../socket';
 import { PreviewCapture } from '../stream-preview';
 import { CAMERA_MAX_BITRATE, openCamera } from './camera';
 import { micChanged, MicPipeline, openMicrophone } from './microphone';
 import { preferScreenCodec, sendTrack, updateEncoding, type Peer } from './peer';
-import { RemoteVoice } from './playback';
+import { DirectVoice, RemoteVoice } from './playback';
 import { QualityMonitor } from './quality';
 import { RemoteScreens } from './remote-screens';
 import { captureScreen, captureTitle, sfuPlan, sfuPublishOptions, sizingOptions, type ScreenShareOptions, type ScreenState } from './screen';
 import { SoundBoard } from './soundboard';
-import { SpeakingDetector } from './speaking';
+import { receiverLevel, SpeakingDetector } from './speaking';
 import { StreamStatsReader, type StreamStats } from './stream-stats';
 
 /** De quanto em quanto tempo a transmissão de tela confere se a internet dá conta do tamanho da imagem (`adaptScreen`). */
@@ -67,7 +68,7 @@ export class VoiceManager {
   private mic: MicPipeline | null = null;
   /** Onde as vozes recebidas passam pelo volume de cada pessoa; existe só durante a chamada. */
   private playback: AudioContext | null = null;
-  private prefs: VoicePrefs = DEFAULT_SETTINGS.voice;
+  private prefs: ActiveVoicePrefs = activeVoicePrefs(DEFAULT_SETTINGS);
   private iceServers: IceServer[] = [];
   private fallbackIceServers: IceServer[] | undefined;
   private iceTransportPolicy: RTCIceTransportPolicy = 'all';
@@ -272,9 +273,13 @@ export class VoiceManager {
    * microfone e o ganho, a saída e o volume das vozes, e a câmera ligada.
    * Devolve a câmera nova, se ela foi trocada.
    */
-  async applyPrefs(next: VoicePrefs): Promise<{ camera: MediaStream | null }> {
+  async applyPrefs(next: ActiveVoicePrefs): Promise<{ camera: MediaStream | null }> {
     const prev = this.prefs;
     this.prefs = next;
+    // Antes do microfone, que pode demorar ou falhar: o modo leve mudou, ou o volume de alguém cruzou os 100%.
+    for (const [peerId, peer] of this.peers) {
+      if (peer.voice && (next.light !== prev.light || this.playsDirect(peerId) !== peer.voice instanceof DirectVoice)) this.playVoice(peerId, peer);
+    }
     if (this.mic) {
       if (next.inputVolume !== prev.inputVolume) this.applyMic();
       if (next.aiNoiseSuppression !== prev.aiNoiseSuppression) await this.mic.setAiNoiseSuppression(next.aiNoiseSuppression);
@@ -773,6 +778,7 @@ export class VoiceManager {
       makingOffer: false,
       ignoreOffer: false,
       voice: null,
+      voiceSource: null,
       sending: false,
       remoteMedia: null,
       remoteVideo: new Map(),
@@ -800,7 +806,7 @@ export class VoiceManager {
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) this.signal(peerId, { kind: 'candidate', candidate: candidate.toJSON() });
     };
-    pc.ontrack = ({ track, streams: [remote] }) => {
+    pc.ontrack = ({ track, receiver, streams: [remote] }) => {
       if (!remote) return;
       if (track.kind === 'video') {
         peer.remoteVideo.set(remote.id, remote);
@@ -809,20 +815,38 @@ export class VoiceManager {
       }
       // Áudio que não é da tela é o microfone (o som da tela toca pelo <video> de quem assiste).
       if (remote.id !== peer.remoteMedia?.screen && this.playback) {
-        peer.voice?.close();
-        const voice = new RemoteVoice(this.playback, remote, this.prefs.userVolumes[peerId] ?? DEFAULT_USER_VOLUME, this.prefs);
-        voice.output.muted = this.deafened;
-        voice.setOutput(this.prefs);
-        peer.voice = voice;
-        this.detector.watch(peerId, remote);
-        voice.output.play().catch(() => {
-          // O navegador pode bloquear autoplay; o clique em "entrar" normalmente libera.
-        });
+        peer.voiceSource = { stream: remote, receiver };
+        this.playVoice(peerId, peer);
       }
     };
     // Troca de Wi-Fi para 4G e quedas curtas: reinicia o ICE sem esperar a conexão desistir sozinha.
     pc.onconnectionstatechange = () => peer.recovery.update(pc.connectionState);
     return peer;
+  }
+
+  /** Toca a voz de alguém: direto no modo leve, pelo Web Audio no normal ou quando o volume passa de 100%. */
+  private playVoice(peerId: Id, peer: Peer): void {
+    const { playback } = this;
+    if (!playback || !peer.voiceSource) return;
+    const { stream, receiver } = peer.voiceSource;
+    const user = this.prefs.userVolumes[peerId] ?? DEFAULT_USER_VOLUME;
+    peer.voice?.close();
+    const voice = this.playsDirect(peerId) ? new DirectVoice(stream, user, this.prefs) : new RemoteVoice(playback, stream, user, this.prefs);
+    voice.output.muted = this.deafened;
+    voice.setOutput(this.prefs);
+    peer.voice = voice;
+    // O bot de música não escreve o volume nos pacotes dele: esse é sempre medido no som.
+    this.detector.watch(peerId, this.prefs.light && !this.events.isBot?.(peerId) ? receiverLevel(receiver) : stream);
+    // Sem ninguém passando pelo Web Audio, ele nem precisa rodar.
+    const idle = [...this.peers.values()].every((p) => !(p.voice instanceof RemoteVoice));
+    void (idle ? playback.suspend() : playback.resume()).catch(() => {});
+    voice.output.play().catch(() => {
+      // O navegador pode bloquear autoplay; o clique em "entrar" normalmente libera.
+    });
+  }
+
+  private playsDirect(peerId: Id): boolean {
+    return playsDirectly(this.prefs.light, this.prefs.userVolumes[peerId] ?? DEFAULT_USER_VOLUME, this.prefs.outputVolume);
   }
 
   /** Avisa os vídeos recebidos cuja origem (câmera ou tela) já é conhecida. */

@@ -1,6 +1,6 @@
 import { Mic, Video } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { OUTPUT_VOLUME_MAX, SENSITIVITY_RANGE, type VoicePrefs } from '../../lib/settings';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { activeVoicePrefs, OUTPUT_VOLUME_MAX, SENSITIVITY_RANGE, type VoicePrefs } from '../../lib/settings';
 import { applyOutput, MicPipeline, openMicrophone, type MicLevel } from '../../lib/voice';
 import { useSettings } from '../../state/settings';
 import { SettingsGroup, Toggle } from './SettingsModal';
@@ -26,7 +26,7 @@ function useDevices() {
 
 export function VoiceVideoSettings() {
   const { settings, update } = useSettings();
-  const prefs = settings.voice;
+  const prefs = useMemo(() => activeVoicePrefs(settings), [settings]);
   const { devices, refresh } = useDevices();
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const setVoice = (patch: Partial<VoicePrefs>) => update((s) => ({ ...s, voice: { ...s.voice, ...patch } }));
@@ -107,8 +107,13 @@ export function VoiceVideoSettings() {
         />
         <Toggle
           label="Cancelamento de ruído com IA"
-          description="Tira teclado, ventilador, cliques e barulho de fundo, deixando só a voz (como o Krisp do Discord). Usa um pouco mais do processador; quando ligado, substitui a supressão de ruído abaixo."
+          description={
+            settings.lightMode
+              ? 'Desativado enquanto o modo leve está ligado (em Desempenho).'
+              : 'Tira teclado, ventilador, cliques e barulho de fundo, deixando só a voz (como o Krisp do Discord). Usa um pouco mais do processador; quando ligado, substitui a supressão de ruído abaixo.'
+          }
           checked={prefs.aiNoiseSuppression}
+          disabled={settings.lightMode}
           onChange={(v) => setVoice({ aiNoiseSuppression: v })}
         />
         <Toggle

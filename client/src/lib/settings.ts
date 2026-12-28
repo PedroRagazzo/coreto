@@ -45,6 +45,12 @@ export interface VoicePrefs {
   userVolumes: Record<string, UserVolume>;
 }
 
+/** As configurações de voz como valem agora: com o modo leve ligado, ele passa por cima das escolhas que pesam. */
+export interface ActiveVoicePrefs extends VoicePrefs {
+  /** Modo leve: as vozes tocam pelo caminho mais barato. */
+  light: boolean;
+}
+
 export interface AppearancePrefs {
   /** Tamanho do texto das mensagens, em px. */
   messageFontSize: number;
@@ -86,6 +92,8 @@ export interface NotificationPrefs {
 }
 
 export interface Settings {
+  /** Modo leve: gasta menos do computador (ver `activeVoicePrefs`). As escolhas de cada parte continuam guardadas. */
+  lightMode: boolean;
   voice: VoicePrefs;
   appearance: AppearancePrefs;
   sounds: SoundPrefs;
@@ -107,6 +115,7 @@ export const SOUND_GAIN_RANGE = { min: 0.1, max: 2 } as const;
 export const MESSAGE_FONT_SIZES = { min: 12, max: 20 } as const;
 
 export const DEFAULT_SETTINGS: Settings = {
+  lightMode: false,
   voice: {
     inputDeviceId: null,
     outputDeviceId: null,
@@ -199,6 +208,7 @@ function userVolumes(value: unknown): Record<string, UserVolume> {
 /** Lê o que foi guardado, descartando valores fora do esperado (versões antigas, edição manual). */
 export function loadSettings(): Settings {
   let raw: Partial<{
+    lightMode: unknown;
     voice: Partial<VoicePrefs>;
     appearance: Partial<AppearancePrefs>;
     sounds: Partial<SoundPrefs>;
@@ -221,6 +231,7 @@ export function loadSettings(): Settings {
   const k = raw.keybinds ?? {};
   const d = DEFAULT_SETTINGS;
   return {
+    lightMode: bool(raw.lightMode, d.lightMode),
     voice: {
       inputDeviceId: deviceId(v.inputDeviceId),
       outputDeviceId: deviceId(v.outputDeviceId),
@@ -271,6 +282,11 @@ export function saveSettings(settings: Settings): void {
   } catch {
     // sem armazenamento, vale só até recarregar
   }
+}
+
+/** O que vale para a chamada. No modo leve: sem a IA de ruído (fica o filtro do navegador) e as transmissões na versão leve. */
+export function activeVoicePrefs({ voice, lightMode }: Pick<Settings, 'voice' | 'lightMode'>): ActiveVoicePrefs {
+  return lightMode ? { ...voice, aiNoiseSuppression: false, lightStreams: true, light: true } : { ...voice, light: false };
 }
 
 /** Restrições do getUserMedia para o microfone escolhido. */

@@ -97,3 +97,13 @@ export function softLimitCurve(points = 4097): Float32Array<ArrayBuffer> {
   }
   return curve;
 }
+
+/** O volume final de uma pessoa: o que você escolheu para ela vezes o geral (1 = 100%). */
+export const finalVolume = (user: { volume: number; muted: boolean }, outputVolume: number): number => (user.muted ? 0 : user.volume) * outputVolume;
+
+/**
+ * No modo leve a voz toca direto no elemento de áudio, sem o Web Audio. O elemento não passa de 100%: quem você aumentou
+ * acima disso (nela ou no volume geral) continua pelo Web Audio, com o limitador.
+ */
+export const playsDirectly = (light: boolean, user: { volume: number; muted: boolean }, outputVolume: number): boolean =>
+  light && user.volume <= 1 && outputVolume <= 1;

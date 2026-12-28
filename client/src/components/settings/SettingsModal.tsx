@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, KeyRound, Keyboard, Monitor, Palette, Settings2, Sparkles, Stethoscope, UserRound, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Bell, Gauge, KeyRound, Keyboard, Monitor, Palette, Settings2, Sparkles, Stethoscope, UserRound, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccountSettings } from './AccountSettings';
 import { AppearanceSettings } from './AppearanceSettings';
@@ -6,12 +6,13 @@ import { DesktopSettings } from './DesktopSettings';
 import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { NewsSettings } from './NewsSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { PerformanceSettings } from './PerformanceSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 import { SoundSettings } from './SoundSettings';
 import { VoiceVideoSettings } from './VoiceVideoSettings';
 
-export type SettingsSection = 'profile' | 'account' | 'voice' | 'sounds' | 'notifications' | 'keybinds' | 'appearance' | 'diagnostics' | 'desktop' | 'news';
+export type SettingsSection = 'profile' | 'account' | 'voice' | 'sounds' | 'notifications' | 'keybinds' | 'appearance' | 'performance' | 'diagnostics' | 'desktop' | 'news';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode; group: string }[] = [
   { id: 'profile', label: 'Perfil', icon: <UserRound size={16} />, group: 'Sua conta' },
@@ -21,6 +22,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode; group: st
   { id: 'notifications', label: 'Notificações', icon: <Bell size={16} />, group: 'Configurações do app' },
   { id: 'keybinds', label: 'Atalhos', icon: <Keyboard size={16} />, group: 'Configurações do app' },
   { id: 'appearance', label: 'Aparência', icon: <Palette size={16} />, group: 'Configurações do app' },
+  { id: 'performance', label: 'Desempenho', icon: <Gauge size={16} />, group: 'Configurações do app' },
   { id: 'diagnostics', label: 'Diagnóstico', icon: <Stethoscope size={16} />, group: 'Configurações do app' },
   { id: 'desktop', label: 'App de desktop', icon: <Monitor size={16} />, group: 'Windows' },
   { id: 'news', label: 'Novidades', icon: <Sparkles size={16} />, group: 'Coreto' },
@@ -111,6 +113,7 @@ export function SettingsModal({ initial, onClose }: { initial?: SettingsSection;
             {current.id === 'notifications' && <NotificationSettings />}
             {current.id === 'keybinds' && <ShortcutSettings />}
             {current.id === 'appearance' && <AppearanceSettings />}
+            {current.id === 'performance' && <PerformanceSettings />}
             {current.id === 'diagnostics' && <DiagnosticsSettings />}
             {current.id === 'desktop' && <DesktopSettings />}
             {current.id === 'news' && <NewsSettings />}

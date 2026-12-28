@@ -1,4 +1,4 @@
-import { LIMIT_HEADROOM, softLimitCurve } from '@shared/voice-level';
+import { finalVolume, LIMIT_HEADROOM, softLimitCurve } from '@shared/voice-level';
 import type { UserVolume, VoicePrefs } from '../settings';
 
 /**
@@ -95,6 +95,41 @@ export class RemoteVoice {
     this.limiterOut.disconnect();
     this.output.srcObject = null;
     this.keepAlive.srcObject = null;
+  }
+}
+
+/**
+ * A voz de alguém no modo leve: o elemento toca o fluxo recebido direto, sem passar pelo Web Audio (que custa processador por
+ * pessoa, falando ou não). Só abaixa o volume; acima de 100% quem toca é o `RemoteVoice`.
+ */
+export class DirectVoice {
+  readonly output = new Audio();
+
+  constructor(
+    remote: MediaStream,
+    private user: UserVolume,
+    private prefs: VoicePrefs,
+  ) {
+    this.output.autoplay = true;
+    this.output.srcObject = remote;
+  }
+
+  setUserVolume(user: UserVolume): void {
+    this.user = user;
+    this.output.volume = this.level();
+  }
+
+  setOutput(prefs: VoicePrefs): void {
+    this.prefs = prefs;
+    applyOutput(this.output, prefs, this.level());
+  }
+
+  close(): void {
+    this.output.srcObject = null;
+  }
+
+  private level(): number {
+    return Math.min(1, finalVolume(this.user, this.prefs.outputVolume));
   }
 }
 

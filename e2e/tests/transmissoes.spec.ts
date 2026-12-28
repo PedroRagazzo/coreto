@@ -49,6 +49,29 @@ test.describe('transmissões de tela', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('modo leve: a transmissão começa em 720p a 30 quadros, sem a própria prévia, e quem assiste a recebe', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: {} });
+    await bruno.page.getByRole('button', { name: 'Configurações' }).first().click();
+    await bruno.page.getByRole('button', { name: 'Desempenho' }).click();
+    await bruno.page.getByRole('switch', { name: 'Modo leve' }).click();
+    await bruno.page.keyboard.press('Escape');
+    await joinCall(ana.page);
+    await joinCall(bruno.page);
+    await bruno.page.getByRole('button', { name: 'Tela', exact: true }).click();
+    await expect(bruno.page.getByRole('radio', { name: '720p' })).toBeChecked();
+    await expect(bruno.page.getByRole('radio', { name: '30 fps' })).toBeChecked();
+    await bruno.page.getByRole('button', { name: 'Escolher tela' }).click();
+    const own = bruno.page.getByRole('region', { name: 'Sua tela' });
+    await expect(own).toContainText('A prévia fica desligada no modo leve.');
+    await expect(own.locator('video')).toBeHidden();
+
+    await ana.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    const video = ana.page.getByRole('region', { name: `Tela de ${bruno.name}` }).locator('video');
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 }).toBeGreaterThan(0);
+    await Promise.all([ana, bruno].map((p) => p.context.close()));
+  });
+
   test('parar de transmitir avisa quem assistia', async ({ browser }) => {
     const ana = await openPerson(browser, 'Ana');
     const bruno = await openPerson(browser, 'Bruno', { screen: {} });
