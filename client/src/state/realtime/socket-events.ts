@@ -1,6 +1,7 @@
 // A ligação com o servidor: abre o socket e a voz da sessão, transforma cada evento do servidor numa ação do reducer
 // (ou numa notificação do sistema) e devolve a função que desfaz tudo.
 
+import { drawingsOn } from '../../lib/stream-drawings';
 import type { Message, MentionCount } from '@shared/models';
 import { toastFor } from '@shared/notify';
 import { ROULETTE_SPIN_MS } from '@shared/polls';
@@ -296,6 +297,7 @@ export function connectSocket({ token, ctx, actions, live, notificationPrefsRef,
   socket.on('member:joined', ({ member, user }) => dispatch({ type: 'member:joined', member, user }));
   socket.on('member:updated', ({ member }) => dispatch({ type: 'member:updated', member }));
   socket.on('voice:update', ({ channelId, participants }) => dispatch({ type: 'voice:update', channelId, participants }));
+  socket.on('stream:drawing', ({ userId, from, stroke, points }) => drawingsOn(userId).add(from, { stroke, points }, Date.now()));
   socket.on('music:state', (musicState) => dispatch({ type: 'music:state', state: musicState }));
   // Alguém da chamada pediu para fechar o seu microfone: fecha aqui e conta à sala. Abrir de novo é só clicar.
   socket.on('voice:force-mute', ({ reason }) => {

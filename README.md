@@ -896,6 +896,12 @@ quantas pessoas estão assistindo (e quem, ao passar o mouse), volume do som da 
 prévia sem som e o contador "N assistindo" na barra de voz. Parar pelo botão do Coreto, pelo aviso do navegador ou
 saindo da chamada mostra "A transmissão terminou" para quem assistia.
 
+**Desenhar na transmissão.** O lápis deixa quem assiste (e quem transmite, na própria prévia) riscar por cima da imagem, com a cor
+do seu avatar e o nome na ponta do traço (`DrawingLayer.tsx`, regras em `shared/src/stream-drawing.ts`). O servidor só repassa
+os traços (`stream:draw` → `stream:drawing`) a quem está com aquela transmissão aberta, sem guardar: eles somem 5 s depois do último
+ponto, e quem chega depois não os vê. O lápis riscado esconde os desenhos daquela transmissão só para a pessoa
+(`settings.hiddenDrawings`, no aparelho). Os desenhos não aparecem por cima do jogo de quem transmite nem na janelinha flutuante.
+
 **Janelinha flutuante.** Quem assiste pode soltar o vídeo numa janelinha por cima dos outros programas (picture-in-picture do
 navegador, `useFloatingVideo` em `StreamStage.tsx`; vale também no app de desktop). Uma por vez; fecha sozinha quando a
 transmissão acaba ou deixa de ser assistida. O som continua no Coreto, com o volume de lá. Onde o navegador não tem a função, o

@@ -111,6 +111,8 @@ export function createRateLimits() {
     voiceModerate: limiter([10, MINUTE]),
     /** Repasse de SDP e candidatos ICE: uma chamada cheia manda algumas centenas ao entrar. */
     voiceSignal: limiter([600, 10 * SECOND]),
+    /** Desenhar numa transmissão: o site manda uns 20 pedaços de traço por segundo, e cada um vai para quem assiste. */
+    draw: limiter([300, 10 * SECOND]),
     sfuToken: limiter([10, MINUTE]),
     /** Diagnóstico de conexão: cinco pedidos por teste, e o teste leva alguns segundos. */
     ping: limiter([40, MINUTE]),

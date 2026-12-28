@@ -1,5 +1,6 @@
 // Contrato dos eventos socket.io. Servidor e cliente tipam o socket com estas interfaces.
 
+import type { DrawChunk } from './stream-drawing.js';
 import type { AccountMask } from './mask.js';
 import type {
   Attachment,
@@ -359,6 +360,8 @@ export interface ClientToServerEvents {
   /** Começa a compartilhar a tela na sala em que está; exige STREAM. `title` é o que está sendo compartilhado. */
   'stream:start': (req: { title: string }, ack: (res: Ack<null>) => void) => void;
   'stream:stop': () => void;
+  /** Risca por cima da transmissão de `userId` (que você assiste, ou a sua): vai para quem está com ela aberta. */
+  'stream:draw': (req: { userId: Id } & DrawChunk) => void;
   /** Token para entrar na sala do servidor de mídia da chamada; quem tem STREAM pode enviar vídeo, os outros só recebem. */
   'sfu:token': (ack: (res: Ack<SfuAccess>) => void) => void;
   /** Diagnóstico: o servidor só responde, e o site mede a ida e volta. */
@@ -440,6 +443,8 @@ export interface ServerToClientEvents {
   /** Alguém trocou ou tirou (nulo) o recado. */
   'user:noted': (payload: { userId: Id; note: string | null }) => void;
   'member:joined': (payload: { member: Member; user: User }) => void;
+  /** Alguém riscou por cima da transmissão de `userId`. */
+  'stream:drawing': (payload: { userId: Id; from: Id } & DrawChunk) => void;
   /** A etiqueta de um membro mudou. */
   'member:updated': (payload: { member: Member }) => void;
   /** Uma conta foi excluída por um administrador geral: some das listas, junto com as mensagens dela. */

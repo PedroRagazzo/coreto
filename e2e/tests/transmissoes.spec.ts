@@ -111,6 +111,76 @@ test.describe('transmissões de tela', () => {
     await Promise.all([ana, bruno].map((p) => p.context.close()));
   });
 
+  test('quem assiste desenha na transmissão, os outros veem, e cada um esconde só para si', async ({ browser }) => {
+    const ana = await openPerson(browser, 'Ana');
+    const bruno = await openPerson(browser, 'Bruno', { screen: {} });
+    const caio = await openPerson(browser, 'Caio');
+    for (const person of [ana, bruno, caio]) await joinCall(person.page);
+    await startScreen(bruno.page);
+    const tileOf = (page: Page) => page.getByRole('region', { name: `Tela de ${bruno.name}` });
+    for (const { page } of [ana, caio]) {
+      await page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+      await expect(tileOf(page).locator('canvas')).toBeVisible();
+    }
+    /** Quantos pontos da camada de desenhos estão pintados, e onde fica o centro deles (de 0 a 1). */
+    const ink = (page: Page) =>
+      page.locator('canvas[data-drawings]').evaluate((canvas: HTMLCanvasElement) => {
+        const { data, width, height } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        let count = 0;
+        let left = width;
+        let bottom = 0;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i]! < 40) continue;
+          count++;
+          const at = (i - 3) / 4;
+          left = Math.min(left, at % width);
+          bottom = Math.max(bottom, Math.floor(at / width));
+        }
+        return { count, left: left / width, bottom: bottom / height };
+      });
+    const scribble = async () => {
+      const box = (await tileOf(ana.page).locator('canvas').boundingBox())!;
+      await ana.page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.3);
+      await ana.page.mouse.down();
+      await ana.page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6, { steps: 12 });
+      await ana.page.mouse.up();
+    };
+
+    // Sem o lápis ligado, arrastar o mouse não risca.
+    await scribble();
+    expect((await ink(ana.page)).count).toBe(0);
+
+    await tileOf(ana.page).getByRole('button', { name: 'Desenhar na transmissão' }).click();
+    await scribble();
+    // Aparece para quem riscou, para quem assiste e na prévia de quem transmite, no mesmo lugar da imagem.
+    for (const { page } of [ana, bruno, caio]) {
+      await expect.poll(async () => (await ink(page)).bottom, { intervals: [100] }).toBeGreaterThan(0.58);
+      const drawn = await ink(page);
+      expect(drawn.left).toBeGreaterThan(0.22);
+      expect(drawn.left).toBeLessThan(0.27);
+      expect(drawn.bottom).toBeLessThan(0.64);
+    }
+    // E some sozinho.
+    for (const { page } of [ana, bruno, caio]) await expect.poll(async () => (await ink(page)).count).toBe(0);
+
+    // O Caio esconde: só ele deixa de ver, e continua assim ao reabrir a transmissão.
+    await tileOf(caio.page).locator('video').hover();
+    await tileOf(caio.page).getByRole('button', { name: 'Esconder os desenhos' }).click();
+    await expect(tileOf(caio.page).locator('canvas')).toHaveCount(0);
+    await expect(tileOf(caio.page).getByRole('button', { name: 'Desenhar na transmissão' })).toHaveCount(0);
+    await scribble();
+    await expect.poll(async () => (await ink(bruno.page)).count, { intervals: [100] }).toBeGreaterThan(0);
+    await tileOf(caio.page).getByRole('button', { name: 'Parar de assistir' }).click();
+    await caio.page.getByRole('button', { name: `Assistir à tela de ${bruno.name}` }).click();
+    await tileOf(caio.page).locator('video').hover();
+    await tileOf(caio.page).getByRole('button', { name: 'Mostrar os desenhos' }).click();
+    await expect(tileOf(caio.page).locator('canvas')).toBeVisible();
+    await scribble();
+    await expect.poll(async () => (await ink(caio.page)).count, { intervals: [100] }).toBeGreaterThan(0);
+    if (process.env.SHOT) await caio.page.screenshot({ path: process.env.SHOT });
+    await Promise.all([ana, bruno, caio].map((p) => p.context.close()));
+  });
+
   test('numa janela em pé as transmissões empilham, e numa larga ficam lado a lado', async ({ browser }) => {
     // A pessoa do monitor em pé (1080×1920) assiste a uma transmissão e também transmite: duas telas no palco.
     const ana = await openPerson(browser, 'Ana', { viewport: { width: 1080, height: 1920 }, screen: { color: '#7a2d9e' } });

@@ -5,6 +5,7 @@ import { hasPermission, Permission } from '@shared/permissions';
 import type { Id, SpaceSnapshot } from '@shared/models';
 import type { Ack } from '@shared/protocol';
 import { checkSoundFile, fetchSound, readSoundboardVolume, uploadSound } from '../../../lib/soundboard';
+import { drawingsOn } from '../../../lib/stream-drawings';
 import { describeCameraError, describeMediaError, describeScreenError } from '../../../lib/voice';
 import { ask, settle, type ActionContext } from '../context';
 import { IDLE_VOICE } from '../state';
@@ -237,6 +238,13 @@ export function createVoiceActions(ctx: ActionContext) {
       void watchStream(userId).then((error) => {
         if (error) dispatch({ type: 'voice:self', patch: { error } });
       });
+    },
+
+    drawOnStream(streamerId, chunk) {
+      const me = stateRef.current.me?.id;
+      if (!me) return;
+      drawingsOn(streamerId).add(me, chunk, Date.now());
+      socketRef.current?.emit('stream:draw', { userId: streamerId, ...chunk });
     },
 
     closeStage(userId) {

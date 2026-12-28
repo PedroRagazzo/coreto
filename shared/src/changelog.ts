@@ -22,6 +22,20 @@ export interface ChangelogEntry {
 /** Da mais nova para a mais antiga. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-28',
+    title: 'Desenhe na transmissão',
+    items: [
+      {
+        title: 'Risque em cima da tela',
+        text: 'Assistindo a uma transmissão, clique no lápis e risque: todos que a assistem veem, com o seu nome, e some em 5 segundos. Quem transmite vê na prévia dentro do Coreto, não por cima do jogo.',
+      },
+      {
+        title: 'Não quer ver?',
+        text: 'O lápis riscado esconde os desenhos daquela transmissão, só para você.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-6',
     title: 'Som de entrada, apertar para falar e recado',
     items: [

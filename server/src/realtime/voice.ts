@@ -9,6 +9,7 @@
 import { MAX_WATCHED_STREAMS, type Id, type VoiceParticipant } from '../../../shared/src/models.js';
 import { Permission } from '../../../shared/src/permissions.js';
 import type { SignalPayload } from '../../../shared/src/protocol.js';
+import { cleanDrawChunk } from '../../../shared/src/stream-drawing.js';
 import { toParticipant, type Store, type VoiceSession } from '../store.js';
 import { TOO_FAST, type RateLimits } from '../rate-limit.js';
 import type { SfuConfig } from '../sfu.js';
@@ -329,6 +330,22 @@ export function registerVoice(
     if (left.length === session.watching.length) return;
     session.watching = left;
     broadcastRoster(io, store, session.spaceId, session.channelId);
+  });
+
+  // Desenho por cima de uma transmissão: o servidor só repassa a quem está com ela aberta, sem guardar nada. O que passa do
+  // ritmo é descartado em silêncio (o traço fica com um trecho reto).
+  socket.on('stream:draw', (req) => {
+    if (!limits.draw.take(userId)) return;
+    const session = mySession();
+    const streamer = typeof req?.userId === 'string' ? store.voice.get(req.userId) : undefined;
+    if (!session || session.hidden || !streamer?.streaming || streamer.hidden || streamer.channelId !== session.channelId) return;
+    if (streamer !== session && !session.watching.includes(streamer.userId)) return;
+    const chunk = cleanDrawChunk(req);
+    if (!chunk) return;
+    for (const other of store.voiceIn(session.channelId)) {
+      if (other === session || (other !== streamer && !other.watching.includes(streamer.userId))) continue;
+      io.to(other.socketId).emit('stream:drawing', { userId: streamer.userId, from: userId, ...chunk });
+    }
   });
 
   // Qualquer pessoa da chamada pode fechar o microfone de outra (esquecido aberto) ou tirá-la da chamada. Não é castigo: quem

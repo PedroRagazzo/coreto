@@ -1,5 +1,6 @@
 // As ações do reducer (o que muda no estado) e as ações que os componentes chamam (`RealtimeActions`).
 
+import type { DrawChunk } from '@shared/stream-drawing';
 import type { AccountMask } from '@shared/mask';
 import type {
   Channel,
@@ -236,6 +237,8 @@ export interface RealtimeActions {
   focusDone(): void;
   search(req: SearchRequest): Promise<Ack<SearchResult>>;
   leaveVoice(): void;
+  /** Risca por cima de uma transmissão que você tem aberta: aparece na hora aqui e vai para quem também a vê. */
+  drawOnStream(streamerId: Id, chunk: DrawChunk): void;
   toggleMute(): void;
   /** Mutar enquanto segura: `true` ao apertar, `false` ao soltar (volta como estava). */
   holdMute(held: boolean): void;

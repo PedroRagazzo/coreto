@@ -226,6 +226,50 @@ describe.skipIf(!hasTestDatabase)('salas de voz', () => {
       await cleared;
     });
 
+    describe('desenhar por cima da transmissão', () => {
+      it('chega a quem transmite e a quem assiste, menos a quem riscou e a quem só está na sala', async () => {
+        const ana = await inRoom('Ana', 'Sala de estar');
+        const bia = await inRoom('Bia', 'Sala de estar');
+        const caio = await inRoom('Caio', 'Sala de estar');
+        const davi = await inRoom('Davi', 'Sala de estar');
+        const userId = ana.client.user.id;
+        ok(await ana.client.socket.emitWithAck('stream:start', { title: 'Tela 1' }));
+        for (const viewer of [bia, caio]) ok(await viewer.client.socket.emitWithAck('stream:watch', { userId }));
+
+        const expected = { userId, from: bia.client.user.id, stroke: 7, points: [0.1, 0.2, 0.3, 0.4] };
+        const seen = [ana, caio].map((p) => nextEvent(p.client.socket, 'stream:drawing'));
+        const notSeen = [bia, davi].map((p) => expectNoEvent(p.client.socket, 'stream:drawing'));
+        bia.client.socket.emit('stream:draw', { userId, stroke: 7, points: [0.1, 0.2, 0.3, 0.4] });
+        expect(await Promise.all(seen)).toEqual([expected, expected]);
+        await Promise.all(notSeen);
+
+        // Quem transmite também risca, na própria prévia.
+        const fromStreamer = nextEvent(bia.client.socket, 'stream:drawing');
+        ana.client.socket.emit('stream:draw', { userId, stroke: 1, points: [0.5, 0.5] });
+        expect((await fromStreamer).from).toBe(userId);
+      });
+
+      it('ignora quem não assiste, traço inválido e transmissão que acabou', async () => {
+        const ana = await inRoom('Ana', 'Sala de estar');
+        const bia = await inRoom('Bia', 'Sala de estar');
+        const userId = ana.client.user.id;
+        ok(await ana.client.socket.emitWithAck('stream:start', { title: 'Tela 1' }));
+        const nothing = expectNoEvent(ana.client.socket, 'stream:drawing');
+        bia.client.socket.emit('stream:draw', { userId, stroke: 1, points: [0.5, 0.5] });
+        ok(await bia.client.socket.emitWithAck('stream:watch', { userId }));
+        bia.client.socket.emit('stream:draw', { userId, stroke: 1, points: [5, 5] });
+        bia.client.socket.emit('stream:draw', null as never);
+        await nothing;
+
+        const ended = roster(bia.client, (list) => find(list, ana.client)?.streaming === false);
+        ana.client.socket.emit('stream:stop');
+        await ended;
+        const stillNothing = expectNoEvent(ana.client.socket, 'stream:drawing');
+        bia.client.socket.emit('stream:draw', { userId, stroke: 2, points: [0.5, 0.5] });
+        await stillNothing;
+      });
+    });
+
     describe('assistir a várias transmissões ao mesmo tempo', () => {
       it('acumula as transmissões, e cada "parar de assistir" tira só a escolhida', async () => {
         const ana = await inRoom('Ana', 'Sala de estar');

@@ -97,6 +97,8 @@ export interface Settings {
   soundVolumes: Record<string, number>;
   /** O som que toca quando você entra numa chamada, por espaço (id do espaço → id do som). Só deste aparelho. */
   entranceSounds: Record<string, string>;
+  /** De quem são as transmissões em que você escondeu os desenhos (ids). Só deste aparelho. */
+  hiddenDrawings: string[];
 }
 
 /** Quanto o volume de um som do quadro pode ser mexido (acima de 1 é ganho). */
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundKeybinds: {},
   soundVolumes: {},
   entranceSounds: {},
+  hiddenDrawings: [],
 };
 
 const STORAGE_KEY = 'coreto.settings';
@@ -204,6 +207,7 @@ export function loadSettings(): Settings {
     soundKeybinds: unknown;
     soundVolumes: unknown;
     entranceSounds: unknown;
+    hiddenDrawings: unknown;
   }> = {};
   try {
     raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
@@ -257,6 +261,7 @@ export function loadSettings(): Settings {
     soundKeybinds: soundKeybinds(raw.soundKeybinds),
     soundVolumes: soundVolumes(raw.soundVolumes),
     entranceSounds: entranceSounds(raw.entranceSounds),
+    hiddenDrawings: idList(raw.hiddenDrawings),
   };
 }
 

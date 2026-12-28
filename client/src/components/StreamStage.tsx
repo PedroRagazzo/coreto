@@ -11,6 +11,8 @@ import {
   Monitor,
   MonitorOff,
   PanelRight,
+  Pencil,
+  PencilOff,
   PictureInPicture2,
   Replace,
   Volume2,
@@ -20,6 +22,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { MAX_STREAM_VOLUME, useBoostedAudio } from '../lib/useBoostedAudio';
 import { useElementSize } from '../lib/useElementSize';
+import { DrawingLayer } from './DrawingLayer';
 import { BackToNav } from './layout/mobile-nav';
 import { describeNetworkPath } from '@shared/network-path';
 import type { StreamStats } from '../lib/voice';
@@ -234,6 +237,18 @@ function StreamTile({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
+  const drawingsHidden = settings.hiddenDrawings.includes(userId);
+  const [drawingOn, setDrawing] = useState(false);
+  // Na miniatura não dá para mirar, e quem escondeu os desenhos não risca sem ver.
+  const drawing = drawingOn && live && !small && !drawingsHidden;
+  const toggleDrawings = () => {
+    setDrawing(false);
+    update((s) => ({
+      ...s,
+      hiddenDrawings: drawingsHidden ? s.hiddenDrawings.filter((id) => id !== userId) : [...s.hiddenDrawings, userId],
+    }));
+  };
+
   const { floating, toggleFloating } = useFloatingVideo(videoRef, live && Boolean(stream));
 
   const toggleFullscreen = () => {
@@ -275,6 +290,19 @@ function StreamTile({
       className="rounded p-1.5 text-white hover:bg-white/10"
     >
       <PictureInPicture2 size={small ? 16 : 18} />
+    </button>
+  );
+
+  const drawingsButton = (
+    <button
+      type="button"
+      onClick={toggleDrawings}
+      aria-pressed={drawingsHidden}
+      aria-label={drawingsHidden ? 'Mostrar os desenhos' : 'Esconder os desenhos'}
+      title={drawingsHidden ? 'Mostrar os desenhos nesta transmissão' : 'Esconder os desenhos nesta transmissão (só para você)'}
+      className={`rounded p-1.5 hover:bg-white/10 ${drawingsHidden ? 'text-accent-text' : 'text-white'}`}
+    >
+      <PencilOff size={small ? 16 : 18} />
     </button>
   );
 
@@ -355,6 +383,8 @@ function StreamTile({
           className={`h-full w-full object-contain ${live && stream ? '' : 'hidden'}`}
         />
 
+        {live && stream && size && !drawingsHidden && <DrawingLayer streamerId={userId} boxRef={boxRef} image={size} drawing={drawing} />}
+
         {!live && (
           <div className="flex flex-col items-center gap-3 p-4 text-center">
             <MonitorOff size={small ? 24 : 40} className="text-faint" />
@@ -381,6 +411,7 @@ function StreamTile({
             </span>
             <div className="absolute top-1 right-1 flex items-center gap-0.5 rounded bg-black/65 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100">
               {soundButton}
+              {drawingsButton}
               <button
                 type="button"
                 onClick={expand}
@@ -414,7 +445,10 @@ function StreamTile({
         ) : (
           live &&
           stream && (
-            <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-x-3 gap-y-2 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-3 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100">
+            <div
+              // Desenhando, só os botões seguram o clique: dá para riscar também embaixo da barra.
+              className={`absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-x-3 gap-y-2 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-3 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100 ${drawing ? 'pointer-events-none *:pointer-events-auto' : ''}`}
+            >
               {isMe && (
                 <button
                   type="button"
@@ -461,6 +495,19 @@ function StreamTile({
                 </label>
               )}
               <div className="ml-auto flex items-center gap-1">
+                {!drawingsHidden && (
+                  <button
+                    type="button"
+                    onClick={() => setDrawing((on) => !on)}
+                    aria-pressed={drawing}
+                    aria-label={drawing ? 'Parar de desenhar' : 'Desenhar na transmissão'}
+                    title={drawing ? 'Parar de desenhar' : 'Desenhar na transmissão (todos que a assistem veem, e some em 5 segundos)'}
+                    className={`rounded p-1.5 text-white ${drawing ? 'bg-accent' : 'hover:bg-white/10'}`}
+                  >
+                    <Pencil size={18} />
+                  </button>
+                )}
+                {drawingsButton}
                 {variant === 'cell' && (
                   <button
                     type="button"

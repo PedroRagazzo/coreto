@@ -70,6 +70,7 @@ const ALWAYS_HIDDEN = new Set([
   'voice:peer-left',
   'voice:signal',
   'music:state',
+  'stream:drawing',
   'typing',
   'member:joined',
   'unread:bump',
