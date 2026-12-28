@@ -81,32 +81,51 @@ test.describe('chamada de voz', () => {
           (el) => !el.muted && !el.paused && el.srcObject instanceof MediaStream && el.srcObject.getAudioTracks().some((t) => received.includes(t)),
         ).length;
       });
+    // O apito do microfone falso dura 60 ms, menos que o intervalo entre as medidas do anel: pode nunca ser visto. Aqui o Bruno
+    // "fala" por 1,5 s e se cala por 1,7 s, como gente. O modo leve dele tira a IA de ruído, que apagaria um tom.
+    await bruno.page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const context = new AudioContext();
+        const tone = context.createOscillator();
+        const gate = context.createGain();
+        const out = context.createMediaStreamDestination();
+        gate.gain.value = 0;
+        tone.connect(gate).connect(out);
+        tone.start();
+        for (let at = 0; at < 120; at += 3.2) {
+          gate.gain.setValueAtTime(0.4, context.currentTime + at);
+          gate.gain.setValueAtTime(0, context.currentTime + at + 1.5);
+        }
+        return out.stream;
+      };
+    });
+    const setLight = async (page: Page) => {
+      await page.getByRole('button', { name: 'Configurações' }).first().click();
+      await page.getByRole('button', { name: 'Desempenho' }).click();
+      await page.getByRole('switch', { name: 'Modo leve' }).click();
+      await page.keyboard.press('Escape');
+    };
+    await setLight(bruno.page);
     await joinCall(ana.page);
     await joinCall(bruno.page);
     const speaking = ana.page.getByRole('list', { name: 'Na sala Sala de estar' }).getByRole('listitem').filter({ hasText: bruno.name });
     await expect(speaking).toContainText('(falando)', { timeout: 20_000 });
     expect(await direct()).toBe(0);
 
-    const setLight = async () => {
-      await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
-      await ana.page.getByRole('button', { name: 'Desempenho' }).click();
-      await ana.page.getByRole('switch', { name: 'Modo leve' }).click();
-      await ana.page.keyboard.press('Escape');
-    };
-    await setLight();
+    await setLight(ana.page);
     await expect.poll(direct).toBe(1);
     const before = await audioBytesReceived(ana.page);
     await expect.poll(() => audioBytesReceived(ana.page)).toBeGreaterThan(before + 2_000);
-    // O microfone falso apita de tempos em tempos: o anel apaga e acende de novo, medido pelo caminho leve.
+    // O anel apaga quando ele se cala e acende quando volta a falar, medido pelo caminho leve.
     await expect(speaking).not.toContainText('(falando)', { timeout: 10_000 });
     await expect(speaking).toContainText('(falando)', { timeout: 10_000 });
 
     // Desligar volta ao caminho normal, sem sair da chamada.
-    await setLight();
+    await setLight(ana.page);
     await expect.poll(direct).toBe(0);
     await expect(speaking).toContainText('(falando)', { timeout: 10_000 });
 
-    await setLight();
+    await setLight(ana.page);
     await ana.page.reload();
     await ana.page.getByRole('button', { name: 'Configurações' }).first().click();
     await ana.page.getByRole('button', { name: 'Desempenho' }).click();
